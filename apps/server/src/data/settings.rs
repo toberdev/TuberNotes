@@ -12,7 +12,7 @@ pub struct Settings {
     pub relay_url: String,
     /// What the relay proves itself with when it asks whose key it has.
     pub relay_secret: String,
-    /// Where a person can write to whoever runs this.
+    /// Where a person can write to whoever runs this, or empty.
     pub contact: String,
     /// The app's page on the App Store, or empty until it has one.
     pub app_store: String,
@@ -27,7 +27,6 @@ impl Settings {
             ("address", &settings.address),
             ("relay_url", &settings.relay_url),
             ("relay_secret", &settings.relay_secret),
-            ("contact", &settings.contact),
         ] {
             if value.is_empty() {
                 return Err(Error::string(&format!("settings.{name} is empty")));

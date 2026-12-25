@@ -79,5 +79,5 @@ settings:
   address: '<%= get_env(name="ADDRESS") %>'
   relay_url: '<%= get_env(name="RELAY_URL") %>'
   relay_secret: '<%= get_env(name="RELAY_SECRET") %>'
-  contact: '<%= get_env(name="CONTACT") %>'
+  contact: '<%= get_env(name="CONTACT", default="") %>'
   app_store: '<%= get_env(name="APP_STORE", default="") %>'

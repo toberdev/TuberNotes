@@ -8,7 +8,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-export DOMAIN=notes.localhost RELAY_DOMAIN=relay.localhost CONTACT=nobody@example.com
+export DOMAIN=notes.localhost RELAY_DOMAIN=relay.localhost
 export SESSION_SECRET="$(openssl rand -hex 32)" RELAY_SECRET="$(openssl rand -hex 32)"
 export MAILER_HOST=localhost MAILER_USER=nobody MAILER_PASSWORD=nothing
 # Where Caddy keeps the ones it signs itself.
@@ -35,6 +35,8 @@ ask() { curl --silent --insecure --output /dev/null --write-out '%{http_code}' -
 expect() { local got; got="$(ask "${@:2}")"; [[ $got == "$1" ]] || fail "wanted $1 and got $got from ${*:2}"; echo "ok $1 ${*: -1}"; }
 
 expect 200 "https://$DOMAIN/"
+# Without a contact address, which is what CONTACT is here.
+expect 200 "https://$DOMAIN/privacy"
 expect 200 "https://$DOMAIN/static/site.css"
 expect 404 "https://$DOMAIN/nothing-here"
 expect 404 --request POST "https://$DOMAIN/relay/may-connect"

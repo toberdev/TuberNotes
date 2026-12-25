@@ -32,7 +32,9 @@
   <h2>How long we keep it</h2>
   <p>Delete your account on this site or in the app and everything above is deleted at once. Copies of the database made in case of a failure are deleted within 30 days, and server logs, which hold internet addresses, within 14. Your notebooks stay on your iPads.</p>
 
+{% if contact %}
   <h2>Questions</h2>
   <p>Write to <a href="mailto:{{ contact }}">{{ contact }}</a>.</p>
+{% endif %}
 </article>
 {% endblock main %}

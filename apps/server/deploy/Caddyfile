@@ -1,5 +1,4 @@
 {
-	email {$CONTACT}
 	# One issuer, so that the relay knows which folder its certificate is in.
 	cert_issuer acme
 	# Cloudflare may stand in front of the site. These are its addresses, from
