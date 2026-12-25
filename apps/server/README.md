@@ -79,10 +79,23 @@ from the environment. The ones without a default have to be set, or it doesn't
 start. It serves plain HTTP and trusts the last address in `X-Forwarded-For`, so
 it goes behind a proxy that does TLS, and nothing else may reach its port.
 
+## Release it
+
+A release has a version of its own, apart from the app's. Set `version` in
+`Cargo.toml` and let `cargo check` write it to `Cargo.lock`. Commit that as
+`chore(server): 1.2.3`, push it to `main`, and tag it:
+
+```bash
+git tag -a server-v1.2.3 -m 1.2.3 && git push origin server-v1.2.3
+```
+
+GitHub tests it and publishes the image as `1.2.3` and `latest`. A push to `main`
+is only tested.
+
 ## Update it from GitHub
 
-A push to `main` can update a server on your tailnet. Run `prepare` on it as
-root, from a copy of `deploy/`:
+A release can also update a server on your tailnet. Run `prepare` on it as root,
+from a copy of `deploy/`:
 
 ```bash
 ./prepare
@@ -92,7 +105,8 @@ That makes `/opt/tubernotes`, with a `.env` to fill in, and a `deploy` user who
 may only run `/opt/tubernotes/update`. The update goes back to the build before
 if the new one doesn't start.
 
-On GitHub, make an environment called `production` that only `main` can use.
+On GitHub, make an environment called `production` that only tags like
+`server-v*` can use.
 
 In Tailscale, make a tag for the runner, `tag:ci-tubernotes`, and one for the
 server. Let the first reach the second on port 22, and add an SSH rule from one
@@ -113,8 +127,8 @@ Nothing here is secret, so these are repository variables:
 | `DOMAIN`, `RELAY_DOMAIN` | as in `.env` |
 | `DEPLOY_HOST` | the server's name on the tailnet. Without it, nothing is deployed |
 
-To go back to an older build, on the server:
+To go back to an older version, on the server:
 
 ```bash
-sudo /opt/tubernotes/update sha-1234567
+sudo /opt/tubernotes/update 1.2.3
 ```

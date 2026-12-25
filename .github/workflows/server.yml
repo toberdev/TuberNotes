@@ -1,6 +1,7 @@
 # The website and server, and what connects the iPads to it. On Linux only, and
-# only when one of them changed. A push to main that passes becomes the image
-# that apps/server/deploy runs, and then our own server is told to run it.
+# only when one of them changed. A tag such as server-v1.2.3 is a release: it
+# becomes the image that apps/server/deploy runs, and then our own server is told
+# to run it. The app's releases are plain v1.2.3.
 name: server
 
 on:
@@ -8,6 +9,8 @@ on:
     paths: [apps/server/**, crates/link/**, .github/workflows/server.yml]
   push:
     branches: [main]
+    tags: ['server-v*']
+    # Not asked of a tag.
     paths: [apps/server/**, crates/link/**, .github/workflows/server.yml]
 
 permissions:
@@ -23,6 +26,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+
+      - name: Check the release
+        if: github.ref_type == 'tag'
+        run: |
+          version="${GITHUB_REF_NAME#server-v}"
+          has="$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/server/Cargo.toml | head -1)"
+          [[ $version =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || { echo "::error::$GITHUB_REF_NAME isn't like server-v1.2.3"; exit 1; }
+          [[ $version == "$has" ]] || { echo "::error::the tag says $version and apps/server/Cargo.toml says $has"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::$GITHUB_REF_NAME isn't on main"; exit 1; }
 
       - uses: actions/cache@v4
         with:
@@ -68,7 +82,8 @@ jobs:
       - name: Name the image
         run: |
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tubernotes-server" >> "$GITHUB_ENV"
-          echo "SHORT=sha-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          [[ $GITHUB_REF_TYPE == tag ]] && version="${GITHUB_REF_NAME#server-v}" || version=unreleased
+          echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Build
         uses: docker/build-push-action@v6
@@ -76,8 +91,7 @@ jobs:
           context: apps/server
           load: true
           tags: |
-            ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ env.SHORT }}
+            ${{ env.IMAGE }}:${{ env.VERSION }}
           build-args: BUILD_SHA=${{ github.sha }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
@@ -87,10 +101,11 @@ jobs:
         run: apps/server/deploy/try
 
       - name: Publish
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref_type == 'tag'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
-          docker push "$IMAGE:$SHORT"
+          docker push "$IMAGE:$VERSION"
+          docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
           docker push "$IMAGE:latest"
 
   # The runner joins the tailnet for as long as this takes. GitHub vouches for it
@@ -99,9 +114,12 @@ jobs:
   # DEPLOY_HOST isn't set, as in a fork.
   deploy:
     needs: image
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''
+    if: github.ref_type == 'tag' && vars.DEPLOY_HOST != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # One at a time, whatever the tag.
+    concurrency:
+      group: server-production
     permissions:
       id-token: write
     environment:
@@ -118,7 +136,7 @@ jobs:
       - name: Update the server
         env:
           HOST: ${{ vars.DEPLOY_HOST }}
-        run: tailscale ssh "deploy@$HOST" sudo /opt/tubernotes/update "sha-${GITHUB_SHA::7}"
+        run: tailscale ssh "deploy@$HOST" sudo /opt/tubernotes/update "${GITHUB_REF_NAME#server-v}"
 
       # The first time, Caddy still has to get its certificates.
       - name: Ask for a page
