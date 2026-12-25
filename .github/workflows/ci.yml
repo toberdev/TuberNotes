@@ -134,7 +134,8 @@ jobs:
   test:
     needs: build
     runs-on: macos-26
-    timeout-minutes: 60
+    # The longest group takes an hour, eight minutes of it before the first test.
+    timeout-minutes: 120
     defaults:
       run:
         working-directory: apps/ipad
@@ -172,6 +173,9 @@ jobs:
 
       - name: Test
         env:
+          # These Macs are shared, so what has a time to be inside of gets longer
+          # (TuberNotesTests/Budget.swift).
+          TEST_RUNNER_TN_SHARED_MAC: "1"
           ONLY: ${{ matrix.only }}
           SKIP: ${{ matrix.skip }}
         run: |
