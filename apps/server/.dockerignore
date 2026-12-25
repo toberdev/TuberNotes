@@ -6,4 +6,6 @@
 !migration
 !assets
 !config/production.yaml
+!deploy/compose.yaml
+!deploy/Caddyfile
 **/target

@@ -1,0 +1,23 @@
+#!/bin/bash
+# Makes a computer with Docker ready for .github/workflows/server.yml to update.
+# Run it there as root, from a copy of this folder. Running it again puts a newer
+# update script in place and leaves .env alone.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+[[ $EUID == 0 ]] || { echo "error: run this as root" >&2; exit 1; }
+docker compose version >/dev/null
+
+# Root owns all of it, so what deploy may run is this script as it is here.
+install --directory --mode=0755 /opt/tubernotes
+install --mode=0755 update /opt/tubernotes/update
+id deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash deploy
+echo 'deploy ALL=(root) NOPASSWD: /opt/tubernotes/update' >/etc/sudoers.d/tubernotes
+chmod 0440 /etc/sudoers.d/tubernotes
+visudo --check --quiet
+
+if [[ ! -e /opt/tubernotes/.env ]]; then
+  (umask 077 && sed -e "s/^SESSION_SECRET=$/&$(openssl rand -hex 32)/" \
+    -e "s/^RELAY_SECRET=$/&$(openssl rand -hex 32)/" .env.example >/opt/tubernotes/.env)
+  echo "now fill in /opt/tubernotes/.env"
+fi

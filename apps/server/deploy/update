@@ -1,0 +1,72 @@
+#!/bin/bash
+# Runs one build of the server, on the computer it runs on. prepare installs it
+# in /opt/tubernotes, beside .env, and GitHub runs it from there.
+#
+#   update sha-1234567
+#
+# compose.yaml and the Caddyfile come out of the image, so they are always the
+# ones that build was tried with. If it doesn't start, the build before comes
+# back, with the database as it was.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+new="${1:-}"
+# This runs as root and the argument comes from outside.
+[[ $new =~ ^sha-[0-9a-f]{7}$ ]] || { echo "error: which build? Like sha-1234567" >&2; exit 1; }
+exec 9>.lock
+flock 9
+
+image="ghcr.io/toberdev/tubernotes-server:$new"
+docker image inspect "$image" >/dev/null 2>&1 || docker pull --quiet "$image"
+
+rm -rf new && mkdir new
+box="$(docker create "$image")"
+docker cp --quiet "$box:/app/deploy/." new/
+# With the empty volume that creating it made.
+docker rm --volumes "$box" >/dev/null
+
+# Over .env, whose VERSION is only written once the build has started.
+run() { VERSION="$1" docker compose "${@:2}"; }
+start() {
+  run "$1" up --detach --wait --wait-timeout 90 server &&
+    # Its Caddyfile is a file of its own, so a new one takes a new container.
+    run "$1" up --detach --wait --wait-timeout 30 --force-recreate caddy &&
+    run "$1" up --detach --remove-orphans
+}
+data() { run "$1" run --rm --no-deps --no-TTY --entrypoint sh server -euc "$2"; }
+
+old=""
+if [[ -e compose.yaml ]]; then
+  old="$(sed -n 's/^VERSION=//p' .env)"
+  rm -rf old && mkdir old && cp compose.yaml Caddyfile old/
+  # Stopped, so that the copy is whole.
+  run "$old" stop server
+  data "$old" 'rm -rf /data/old && mkdir /data/old && cp -p /data/tubernotes.sqlite* /data/old/' ||
+    { run "$old" start server; exit 1; }
+fi
+
+cp new/compose.yaml new/Caddyfile .
+if ! start "$new"; then
+  # Not printed: on GitHub anyone can read what this prints.
+  (umask 077 && run "$new" logs --tail 200 >failed.log 2>&1)
+  echo "what it said is in /opt/tubernotes/failed.log" >&2
+  if [[ -n $old ]]; then
+    echo "error: $new didn't start, so $old is coming back" >&2
+    run "$new" stop server
+    data "$new" 'rm -f /data/tubernotes.sqlite* && cp -p /data/old/* /data/'
+    cp old/compose.yaml old/Caddyfile .
+    start "$old"
+  else
+    echo "error: $new didn't start" >&2
+    run "$new" down
+    rm compose.yaml Caddyfile
+  fi
+  exit 1
+fi
+
+# People may delete their accounts, so no copy is left behind.
+data "$new" 'rm -rf /data/old'
+sed -i "s/^VERSION=.*/VERSION=$new/" .env
+docker image prune --all --force --filter until=168h \
+  --filter label=org.opencontainers.image.source >/dev/null
+echo "running $new"

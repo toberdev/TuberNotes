@@ -24,6 +24,8 @@ WORKDIR /app
 COPY --from=build /tubernotes-server /usr/local/bin/tubernotes-server
 COPY config/production.yaml config/production.yaml
 COPY assets assets
+# Not read here: deploy/update takes them out, so they match the build they run.
+COPY deploy deploy
 ENV LOCO_ENV=production DATABASE_URL=sqlite:///data/tubernotes.sqlite?mode=rwc
 USER tubernotes
 VOLUME /data

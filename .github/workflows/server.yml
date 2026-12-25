@@ -1,6 +1,6 @@
 # The website and server, and what connects the iPads to it. On Linux only, and
 # only when one of them changed. A push to main that passes becomes the image
-# that apps/server/deploy runs.
+# that apps/server/deploy runs, and then our own server is told to run it.
 name: server
 
 on:
@@ -92,3 +92,40 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
           docker push "$IMAGE:$SHORT"
           docker push "$IMAGE:latest"
+
+  # The runner joins the tailnet for as long as this takes, and Tailscale says
+  # who it is, so there is no SSH key. All it may do there is run one script:
+  # apps/server/deploy/prepare. Skipped where DEPLOY_HOST isn't set, as in a
+  # fork.
+  deploy:
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    environment:
+      name: production
+      url: https://${{ vars.DOMAIN }}
+    steps:
+      - name: Join the tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci-tubernotes
+
+      - name: Update the server
+        env:
+          HOST: ${{ vars.DEPLOY_HOST }}
+        run: tailscale ssh "deploy@$HOST" sudo /opt/tubernotes/update "sha-${GITHUB_SHA::7}"
+
+      # The first time, Caddy still has to get its certificates.
+      - name: Ask for a page
+        env:
+          DOMAIN: ${{ vars.DOMAIN }}
+          RELAY_DOMAIN: ${{ vars.RELAY_DOMAIN }}
+        run: |
+          for url in "https://$DOMAIN/" "https://$RELAY_DOMAIN/healthz"; do
+            curl --silent --show-error --fail --output /dev/null --max-time 10 --retry 12 --retry-delay 5 --retry-all-errors "$url"
+            echo "ok $url"
+          done

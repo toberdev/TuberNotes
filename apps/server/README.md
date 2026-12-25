@@ -74,3 +74,35 @@ Without Docker, `config/production.yaml` names every setting the server takes
 from the environment. The ones without a default have to be set, or it doesn't
 start. It serves plain HTTP and trusts the last address in `X-Forwarded-For`, so
 it goes behind a proxy that does TLS, and nothing else may reach its port.
+
+## Update it from GitHub
+
+A push to `main` can update a server on your tailnet. Run `prepare` on it as
+root, from a copy of `deploy/`:
+
+```bash
+./prepare
+```
+
+That makes `/opt/tubernotes`, with a `.env` to fill in, and a `deploy` user who
+may only run `/opt/tubernotes/update`. The update goes back to the build before
+if the new one doesn't start.
+
+In Tailscale, make the tags `tag:ci-tubernotes` and `tag:tubernotes`, and give
+the server the second. Let the first reach the second on port 22, and add an SSH
+rule from one to the other for the user `deploy`. Then make an OAuth client that
+can write auth keys for `tag:ci-tubernotes`.
+
+On GitHub, make an environment called `production` that only `main` can use:
+
+| | Name | |
+|---|---|---|
+| Secret | `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` | the OAuth client |
+| Repository variable | `DEPLOY_HOST` | the server's name on the tailnet. Without it, nothing is deployed |
+| Repository variable | `DOMAIN`, `RELAY_DOMAIN` | as in `.env` |
+
+To go back to an older build, on the server:
+
+```bash
+sudo /opt/tubernotes/update sha-1234567
+```
