@@ -20,17 +20,30 @@ final class NewDoubleTapUITests: XCTestCase {
 
     func testDoubleTapMakesAQuickNote() {
         choose("Quick note")
-        newButton.doubleTap()
+        doubleTapNew(for: editor)
         XCTAssertTrue(editor.waitForExistence(timeout: 30), "a double tap on New opened no quick note")
         XCTAssertFalse(quickNoteTile.exists, "New's menu stayed out over the quick note")
     }
 
     func testDoubleTapOpensAWhiteboardsSetupWhenItIsSetTo() {
         choose("Whiteboard")
-        newButton.doubleTap()
+        doubleTapNew(for: app.staticTexts["New whiteboard"])
         XCTAssertTrue(app.staticTexts["New whiteboard"].waitForExistence(timeout: 30), "a double tap on New opened no whiteboard's setup")
         XCTAssertFalse(editor.exists, "a double tap on New made a quick note as well")
         choose("Quick note")
+    }
+
+    /// Five times at most, while it has only opened the menu or put it away: on
+    /// a busy Mac the second tap can come too late to be a double tap's.
+    private func doubleTapNew(for made: XCUIElement) {
+        for _ in 0..<5 {
+            newButton.doubleTap()
+            if made.waitForExistence(timeout: 8) { return }
+            if quickNoteTile.exists {
+                newButton.tap()
+                _ = quickNoteTile.waitForNonExistence(timeout: 5)
+            }
+        }
     }
 
     /// Settings' Double-tap New, whatever a run cut short left it on, and

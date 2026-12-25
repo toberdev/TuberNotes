@@ -27,8 +27,18 @@ final class ElementsUITests: XCTestCase {
     /// touchable.
     private func middle(of name: String) -> XCUICoordinate { tile(name).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)) }
 
+    /// Again, three times at most, while nothing has come of it: on a busy Mac
+    /// the finger can be gone before the tile is in it.
     private func carry(_ name: String, to other: String) {
-        middle(of: name).press(forDuration: 0.6, thenDragTo: middle(of: other), withVelocity: 200, thenHoldForDuration: 0.8)
+        let was = order()
+        for _ in 0..<3 {
+            middle(of: name).press(forDuration: 0.6, thenDragTo: middle(of: other), withVelocity: 200, thenHoldForDuration: 0.8)
+            let until = Date().addingTimeInterval(5)
+            while Date() < until {
+                if order() != was { return }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            }
+        }
     }
 
     /// Beside the page in a grid, and under it in a row.

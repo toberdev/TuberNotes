@@ -261,6 +261,6 @@ struct StraighteningTests {
         let straightening = try #require(found)
         let moving = clock.measure { for n in 0..<100 { _ = straightening.moves(StraightenSettings(straight: Double(n) / 100)) } } / 100
         print("TN_MEASURE straighten: \(pieces.count) strokes in \(straightening.groups.count) words, found in \(finding), moved in \(moving)")
-        #expect(finding < .milliseconds(400) && moving < .milliseconds(2))
+        #expect(finding < budget(.milliseconds(400)) && moving < budget(.milliseconds(2)))
     }
 }

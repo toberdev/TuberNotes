@@ -22,10 +22,13 @@ final class ColorMenuUITests: XCTestCase {
     private var maker: XCUIElement { app.buttons["Back"].firstMatch }
     private var isMenuUp: Bool { app.buttons["Keep on the page"].firstMatch.exists }
     private func inMenu(_ name: String, of palette: String = "Everyday") -> XCUIElement { app.otherElements[palette].firstMatch.buttons[name].firstMatch }
-    /// One on the toolbar, which is level with the palette button.
-    private func onBar(_ name: String) -> XCUIElement? {
-        let bar = colors.frame.midY
-        return app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.first { abs($0.frame.midY - bar) < 4 }
+    /// One on the toolbar, which is level with the palette button, as it is
+    /// now. Not the element: one found by its place among the others is another
+    /// when they move, or none.
+    private func onBar(_ name: String) -> XCUIElementSnapshot? {
+        guard let bar = try? colors.snapshot().frame.midY else { return nil }
+        return app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.lazy
+            .compactMap { try? $0.snapshot() }.first { abs($0.frame.midY - bar) < 4 }
     }
 
     private func waitFor(_ message: String, line: UInt = #line, _ condition: () -> Bool) {
@@ -41,11 +44,20 @@ final class ColorMenuUITests: XCTestCase {
 
     /// Held a moment and carried, as a finger does.
     private func carry(_ from: XCUIElement, to: XCUICoordinate) {
-        from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.4, thenDragTo: to, withVelocity: 500, thenHoldForDuration: 0.3)
+        carry(from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), to: to)
+    }
+
+    private func carry(_ from: XCUICoordinate, to: XCUICoordinate) {
+        from.press(forDuration: 0.4, thenDragTo: to, withVelocity: 500, thenHoldForDuration: 0.3)
     }
 
     private func middle(of frame: CGRect) -> XCUICoordinate {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+    }
+
+    private func tapOnBar(_ name: String) {
+        guard let color = onBar(name) else { return XCTFail("\(name) is not on the toolbar") }
+        middle(of: color.frame).tap()
     }
 
     /// The notice's own Undo, which is below the notebook's in the top bar.
@@ -58,10 +70,10 @@ final class ColorMenuUITests: XCTestCase {
         open()
         inMenu("Purple").tap()
         waitFor("the menu goes, and the color stands on the bar") { !isMenuUp && onBar("Purple")?.isSelected == true }
-        onBar("Red")?.tap()
+        tapOnBar("Red")
         waitFor("until another is taken") { onBar("Purple") == nil && onBar("Red")?.isSelected == true }
         // The one in hand opens the menu.
-        onBar("Red")?.tap()
+        tapOnBar("Red")
         waitFor("the menu is up") { isMenuUp }
     }
 
@@ -75,11 +87,11 @@ final class ColorMenuUITests: XCTestCase {
         colors.tap()
         waitFor("the menu is away") { !isMenuUp }
 
-        carry(try XCTUnwrap(onBar("Purple")), to: middle(of: try XCTUnwrap(onBar("Green")).frame))
+        carry(middle(of: try XCTUnwrap(onBar("Purple")).frame), to: middle(of: try XCTUnwrap(onBar("Green")).frame))
         waitFor("along the bar") { (onBar("Purple")?.frame.midX ?? 0) > (onBar("Green")?.frame.midX ?? .infinity) }
         XCTAssertFalse(app.staticTexts["Off the toolbar"].firstMatch.exists, "moving one is nothing to say")
 
-        carry(try XCTUnwrap(onBar("Purple")), to: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+        carry(middle(of: try XCTUnwrap(onBar("Purple")).frame), to: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
         waitFor("off it onto the page, it is gone from the bar") { onBar("Purple") == nil }
         XCTAssertTrue(app.staticTexts["Off the toolbar"].firstMatch.waitForExistence(timeout: 5))
         undoOnTheNotice()

@@ -91,8 +91,20 @@ final class LaidOutScreen {
     }
 
     /// What is wrong with where things stand. `small` are those whose touch is
-    /// larger than what they look like.
+    /// larger than what they look like. One is said only if it stays: on a busy
+    /// Mac something on its way in can stand still for a few looks.
     func faults(small: (String) -> Bool = { _ in false }) async throws -> [String] {
+        var last = try await faultsNow(small: small), same = 0
+        for _ in 0..<20 where !last.isEmpty && same < 2 {
+            try await Task.sleep(for: .milliseconds(150))
+            let now = try await faultsNow(small: small)
+            same = now == last ? same + 1 : 0
+            last = now
+        }
+        return last
+    }
+
+    private func faultsNow(small: (String) -> Bool) async throws -> [String] {
         let elements = try await elements(), whole = window.bounds
         var faults = elements.isEmpty ? ["nothing is on it"] : []
         for element in elements where element.frame.width > 0 && element.frame.height > 0 {

@@ -532,6 +532,8 @@ struct SpotlightTests {
         try await index.takeOut([notebook])
         #expect(try await index.mark() == "here")
         try await index.start(over: nil)
+        // The system forgets the mark a moment after it says it is done.
+        for _ in 0..<100 where try await index.mark() != nil { try await Task.sleep(for: .milliseconds(100)) }
         #expect(try await index.mark() == nil)
     }
 }

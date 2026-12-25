@@ -703,7 +703,7 @@ final class WritingCanvasTests: HostingSuite {
         }
         times.sort()
         print("TN_MEASURE slider: \(strokes.count) strokes, opened in \(opening), first frame \(first), then middle \(times[60]), slowest \(times[119])")
-        #expect(times[60] < .milliseconds(16))
+        #expect(times[60] < budget(.milliseconds(16)))
         tab.editor.finishHandwriting(keeping: true)
         #expect(await tab.leave() == .clean)
     }

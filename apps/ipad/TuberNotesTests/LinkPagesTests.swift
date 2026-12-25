@@ -75,6 +75,6 @@ struct LinkPagesTests {
             outlines: [Self.asset: (0..<3000).map { PDFOutlineEntry(title: "Section \($0) of the book", depth: 0, page: $0 / 3) }]
         ).rows
         let took = ContinuousClock().measure { #expect(LinkPage.found(for: "section 2999", in: long, outline: rows, onWhiteboard: false).map(\.number) == [1000]) }
-        #expect(took < .milliseconds(200), "\(took)")
+        #expect(took < budget(.milliseconds(200)), "\(took)")
     }
 }

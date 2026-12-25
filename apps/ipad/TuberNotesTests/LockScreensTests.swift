@@ -232,7 +232,7 @@ struct LockScreensTests {
     }
 
     /// What is on the screen in every frame of `time`.
-    private final class Frames {
+    @MainActor private final class Frames {
         private var link: CADisplayLink?
         private(set) var seen: [Double] = []
         private let look: () -> Double
@@ -244,6 +244,14 @@ struct LockScreensTests {
         }
 
         @objc private func tick() { seen.append(look()) }
+        /// After `time`, and once six have been seen, which a busy Mac can
+        /// take longer over.
+        func stop(after time: Duration) async throws -> [Double] {
+            try await Task.sleep(for: time)
+            for _ in 0..<500 where seen.count < 6 { try await Task.sleep(for: .milliseconds(10)) }
+            return stop()
+        }
+
         func stop() -> [Double] {
             link?.invalidate()
             link = nil
@@ -279,8 +287,7 @@ struct LockScreensTests {
             for round in 0..<3 {
                 var frames = Frames(look)
                 await workspace.lockDesk.lockNow(id)
-                try await Task.sleep(for: .milliseconds(700))
-                var seen = frames.stop()
+                var seen = try await frames.stop(after: .milliseconds(700))
                 #expect(seen.count > 5 && seen.last! < 0.002, "round \(round), locking: \(seen)")
                 #expect(zip(seen, seen.dropFirst()).allSatisfy { $1 <= $0 + 0.004 }, "round \(round), it comes back while locking: \(seen)")
                 // Locked, nothing of it, whatever goes on around the cover.
