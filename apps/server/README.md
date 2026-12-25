@@ -5,7 +5,19 @@ asleep for, and the site. It keeps no notebooks.
 
 ## Try it
 
-Needs Rust 1.91 or later, and nothing else: the database is a file.
+Needs Rust 1.91 or later, Node 22 or later, and Docker for the database.
+
+```bash
+docker compose up --detach --wait
+```
+
+```bash
+npm --prefix web ci
+```
+
+```bash
+npm --prefix web run build
+```
 
 ```bash
 cargo run -- start
@@ -21,10 +33,25 @@ cargo run -- task invite
 No email leaves a development server, so **Forgot your password?** sends
 nothing. The tests read the message instead.
 
+The pages are React, in `web/`, on the same stack as the Convoy panel: Vite,
+TanStack Router and Query, Tailwind, and React Hook Form with Zod. While working
+on them, leave the server running and open the address this prints. It shows a
+change as you save it:
+
+```bash
+npm --prefix web run dev
+```
+
+The homepage, the guide and the privacy page are written out whole when they're
+built, so they can be read without a script. `src/controllers/pages.rs` says
+which page an address gets, so a new one goes there too.
+
 iPads reach each other through iroh's relay, which asks this server who may use
 it. `relay/development.toml` says how to run one beside it.
 
 ## Check it
+
+Each of these needs the database and a build of `web/`:
 
 ```bash
 cargo test
@@ -32,6 +59,16 @@ cargo test
 
 ```bash
 cargo clippy --all-targets -- -D warnings
+```
+
+```bash
+npm --prefix web run check
+```
+
+A browser against this server:
+
+```bash
+npm --prefix web run test:e2e
 ```
 
 Three iPads against this server and a real relay:
@@ -72,7 +109,7 @@ To update:
 docker compose pull && docker compose up --detach
 ```
 
-Everything worth keeping is in the `data` volume. Nothing backs it up yet.
+Everything worth keeping is in the `database` volume. Nothing backs it up yet.
 
 Without Docker, `config/production.yaml` names every setting the server takes
 from the environment. The ones without a default have to be set, or it doesn't

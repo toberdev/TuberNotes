@@ -1,0 +1,7 @@
+dist
+dist-prerender
+package-lock.json
+playwright-report
+public
+src/routeTree.gen.ts
+test-results

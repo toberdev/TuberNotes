@@ -4,48 +4,48 @@ use sea_orm_migration::prelude::*;
 pub struct Migration;
 
 /// Written as SQL because what matters here is what the schema helpers don't
-/// say: what goes with an account when it is deleted, and that one iPad can't
-/// be on an account twice.
+/// say: what goes with an account when it is deleted, that one iPad can't be on
+/// an account twice, and that letters are listed in the order of their bytes.
 const UP: &[&str] = &[
     "CREATE TABLE users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+        id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         pid TEXT NOT NULL UNIQUE,
         email TEXT NOT NULL UNIQUE,
         password TEXT NOT NULL,
         reset_hash TEXT UNIQUE,
-        reset_sent_at TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        reset_sent_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL
     )",
     "CREATE TABLE invites (
-        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+        id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         code_hash TEXT NOT NULL UNIQUE,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL
     )",
     "CREATE TABLE devices (
-        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         key TEXT NOT NULL,
         name TEXT NOT NULL,
         address TEXT,
         token_hash TEXT NOT NULL UNIQUE,
-        seen_at TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
+        seen_at TIMESTAMPTZ NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL,
         UNIQUE (user_id, key)
     )",
     "CREATE INDEX devices_key ON devices(key)",
     "CREATE TABLE letters (
-        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        device_id BIGINT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
         folder TEXT NOT NULL,
-        name TEXT NOT NULL,
+        name TEXT COLLATE \"C\" NOT NULL,
         tag TEXT NOT NULL,
-        size INTEGER NOT NULL,
-        bytes BLOB NOT NULL,
-        put_at INTEGER NOT NULL,
+        size BIGINT NOT NULL,
+        bytes BYTEA NOT NULL,
+        put_at BIGINT NOT NULL,
         UNIQUE (user_id, folder, name)
     )",
     "CREATE INDEX letters_put_at ON letters(put_at)",

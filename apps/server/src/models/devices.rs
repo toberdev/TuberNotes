@@ -2,6 +2,7 @@ use chrono::Utc;
 use loco_rs::prelude::*;
 
 pub use super::_entities::devices::{self, ActiveModel, Column, Entity, Model};
+use super::users;
 use crate::data::secret;
 
 /// How many iPads one account may have.
@@ -35,6 +36,7 @@ impl Model {
         let token = secret::mint();
         let now = Utc::now().into();
         let txn = db.begin().await?;
+        users::Model::hold(&txn, user).await?;
         let held = Entity::find().filter(Column::UserId.eq(user)).filter(Column::Key.eq(key)).one(&txn).await?;
         if let Some(held) = held {
             let mut change = held.into_active_model();

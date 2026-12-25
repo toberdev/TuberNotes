@@ -3,7 +3,10 @@ use serde_json::Value;
 use serial_test::serial;
 use tubernotes_server::{
     app::App,
-    models::letters::{self, Place, Put},
+    models::{
+        devices,
+        letters::{self, Place, Put},
+    },
 };
 
 use super::{bearer, ipad, person};
@@ -83,7 +86,7 @@ async fn a_full_mailbox_takes_no_more_and_loses_nothing() {
     request::<App, _, _>(|request, ctx| async move {
         let ana = person(&ctx, "ana@example.com").await;
         ipad(&request, "ana@example.com", 1).await;
-        let device = tubernotes_server::models::devices::Model::all(&ctx.db, ana.id).await.unwrap()[0].id;
+        let device = devices::Model::all(&ctx.db, ana.id).await.unwrap()[0].id;
         let place = |n: usize| Place::parse(&format!("Notes/{A}/{A}.{A}.{n}.1")).unwrap();
         let piece = usize::try_from(letters::MOST_WAITING).unwrap() / 10;
         for n in 1..=10 {
@@ -96,6 +99,33 @@ async fn a_full_mailbox_takes_no_more_and_loses_nothing() {
         let same = letters::Model::put(&ctx.db, ana.id, device, &place(10), vec![1; piece]).await.unwrap();
         assert_eq!(same, Put::Kept);
         assert_eq!(letters::Model::waiting(&ctx.db, ana.id).await.unwrap(), letters::MOST_WAITING);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn two_at_once_cant_both_have_the_last_of_the_room() {
+    request::<App, _, _>(|request, ctx| async move {
+        let ana = person(&ctx, "ana@example.com").await;
+        ipad(&request, "ana@example.com", 1).await;
+        let device = devices::Model::all(&ctx.db, ana.id).await.unwrap()[0].id;
+        let place = |n: u32| Place::parse(&format!("Notes/{A}/{A}.{A}.{n}.1")).unwrap();
+        letters::Model::put(&ctx.db, ana.id, device, &place(1), vec![0]).await.unwrap();
+        let mut full = letters::Entity::find().one(&ctx.db).await.unwrap().unwrap().into_active_model();
+        full.size = Set(letters::MOST_WAITING - 100);
+        full.update(&ctx.db).await.unwrap();
+
+        let put = |n: u32| {
+            let (db, place) = (ctx.db.clone(), place(n));
+            tokio::spawn(async move { letters::Model::put(&db, ana.id, device, &place, vec![0; 60]).await.unwrap() })
+        };
+        let all: Vec<_> = (2..=9).map(put).collect();
+        let mut kept = 0;
+        for one in all {
+            kept += usize::from(one.await.unwrap() == Put::Kept);
+        }
+        assert_eq!(kept, 1);
     })
     .await;
 }

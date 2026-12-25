@@ -1,5 +1,6 @@
 use chrono::{Duration, Utc};
 use loco_rs::{hash, prelude::*};
+use sea_orm::{DatabaseTransaction, QuerySelect, SqlErr};
 use std::sync::OnceLock;
 
 pub use super::_entities::users::{self, ActiveModel, Column, Entity, Model};
@@ -38,12 +39,22 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// Where on the form it goes.
+    #[must_use]
+    pub const fn field(self) -> &'static str {
+        match self {
+            Self::Email | Self::Taken => "email",
+            Self::Password => "password",
+            Self::Invite => "invite",
+        }
+    }
+
     #[must_use]
     pub const fn words(self) -> &'static str {
         match self {
             Self::Email => "Enter an email address.",
             Self::Password => "Use a password of at least 10 characters.",
-            Self::Invite => "That invitation has been used or isn't one of ours. Ask for another.",
+            Self::Invite => "That invitation has been used or isn’t one of ours. Ask for another.",
             Self::Taken => "That email address has an account already. Sign in instead.",
         }
     }
@@ -115,9 +126,26 @@ impl Model {
         if Entity::find().filter(Column::Email.eq(&email)).one(&txn).await?.is_some() {
             return Ok(Err(Refusal::Taken));
         }
-        let user = ActiveModel { email: Set(email), password: Set(password), ..stamped() }.insert(&txn).await?;
+        let user = match (ActiveModel { email: Set(email), password: Set(password), ..stamped() }).insert(&txn).await {
+            Ok(user) => user,
+            // Somebody else was as quick with it.
+            Err(e) if matches!(e.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) => {
+                return Ok(Err(Refusal::Taken));
+            }
+            Err(e) => return Err(e.into()),
+        };
         txn.commit().await?;
         Ok(Ok(user))
+    }
+
+    /// Makes whatever else holds this account wait until `txn` is over, so that
+    /// what is counted in it stays true until it is written.
+    ///
+    /// # Errors
+    /// When the database can't be asked.
+    pub async fn hold(txn: &DatabaseTransaction, user: i64) -> ModelResult<()> {
+        Entity::find_by_id(user).lock_exclusive().one(txn).await?;
+        Ok(())
     }
 
     /// Readies a new password for the account at `email`, if there is one.

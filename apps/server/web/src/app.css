@@ -1,0 +1,111 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/*
+ * The app's Slate colors. Each is light and dark at once, and `color-scheme`
+ * picks: the person's own on the account, always light where the app is shown
+ * off, as its pictures are.
+ */
+:root {
+    color-scheme: light dark;
+    --ground: light-dark(#f3f4f6, #17191c);
+    --card: light-dark(#ffffff, #26292f);
+    --tray: light-dark(#e9ebef, #1e2025);
+    --hover: light-dark(rgba(0, 6, 46, 0.055), rgba(255, 255, 255, 0.08));
+    --picked: light-dark(rgba(0, 6, 46, 0.1), rgba(255, 255, 255, 0.14));
+    --ink: light-dark(#1c2024, #edeef0);
+    --on-ink: light-dark(#ffffff, #1b1c20);
+    --soft: light-dark(#4a4f57, #b4b8be);
+    --quiet: light-dark(#60646c, #a3a8ae);
+    --faint: light-dark(#a3a6b1, #757a83);
+    --edge: light-dark(rgba(0, 6, 46, 0.2), rgba(255, 255, 255, 0.2));
+    --line: light-dark(#dcdee2, #363a40);
+    --hairline: light-dark(rgba(0, 6, 46, 0.1), rgba(255, 255, 255, 0.1));
+    --accent: light-dark(#1d6fb8, #8fbce6);
+    --on-accent: light-dark(#ffffff, #10202e);
+    --marker: light-dark(#b5cfe6, #3c5a78);
+    --danger: light-dark(#ce2c31, #ff9592);
+    --danger-solid: light-dark(#ce2c31, #d13c42);
+    --success: light-dark(#30a46c, #4cc38a);
+    --drop: light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
+    --cast: light-dark(rgba(20, 28, 48, 0.12), rgba(0, 0, 0, 0.5));
+}
+:root:has(.show) {
+    color-scheme: light;
+}
+
+@theme inline {
+    --font-sans:
+        -apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, system-ui,
+        sans-serif;
+    --color-ground: var(--ground);
+    --color-card: var(--card);
+    --color-tray: var(--tray);
+    --color-hover: var(--hover);
+    --color-picked: var(--picked);
+    --color-ink: var(--ink);
+    --color-on-ink: var(--on-ink);
+    --color-soft: var(--soft);
+    --color-quiet: var(--quiet);
+    --color-faint: var(--faint);
+    --color-edge: var(--edge);
+    --color-hairline: var(--hairline);
+    --color-accent: var(--accent);
+    --color-marker: var(--marker);
+    --color-danger: var(--danger);
+    --color-danger-solid: var(--danger-solid);
+    --color-success: var(--success);
+
+    /* Each corner is the one around it less the 4 points between them. */
+    --radius-pane: 28px;
+    --radius-tray: 20px;
+    --radius-card: 16px;
+    --radius-control: 12px;
+
+    /* Edges are rings, so a field of 44 is 44 of content. */
+    --shadow-card: 0 0 0 1px var(--edge), 0 1px 2px var(--drop);
+    /* On a tray, which is its edge already. */
+    --shadow-rest: 0 1px 2px var(--drop);
+    --shadow-tray: inset 0 0 0 1px var(--hairline);
+    --shadow-pane:
+        0 0 0 1px var(--hairline), 0 12px 32px -12px var(--cast),
+        0 2px 6px var(--drop);
+    --shadow-dialog:
+        0 0 0 1px var(--hairline), 0 24px 60px var(--cast),
+        0 4px 12px var(--drop);
+    --shadow-focus:
+        0 0 0 1.5px var(--accent),
+        0 0 0 5px color-mix(in srgb, var(--accent) 18%, transparent);
+    --shadow-bad:
+        0 0 0 1.5px var(--danger),
+        0 0 0 5px color-mix(in srgb, var(--danger) 13%, transparent);
+}
+
+@layer base {
+    body {
+        min-height: 100dvh;
+        background: var(--ground);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+    }
+    :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+    }
+    button {
+        cursor: pointer;
+    }
+}
+
+/* Dotted paper, as in a notebook, that fades out down the page. */
+@utility paper {
+    background-image: radial-gradient(
+        circle,
+        var(--faint) 1px,
+        transparent 1.2px
+    );
+    background-position: 50% 0;
+    background-size: 24px 24px;
+    mask-image: linear-gradient(rgba(0, 0, 0, 0.6), transparent 85%);
+}

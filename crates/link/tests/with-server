@@ -4,6 +4,8 @@
 #
 # Needs iroh-relay:
 #   cargo install iroh-relay --version 1.7.0 --features server
+# and the database in apps/server/compose.yaml, or DATABASE_URL to say where else
+# one is. It empties `tubernotes_link` there.
 set -euo pipefail
 
 LINK="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,13 +21,16 @@ cargo test --quiet --no-run --manifest-path "$LINK/Cargo.toml" --test server
 # Not the ports a development server uses, which may be running.
 export PORT=5158 RELAY_PORT=3348
 export ADDRESS="http://localhost:$PORT" RELAY_URL="http://localhost:$RELAY_PORT"
-export RELAY_SECRET="only for this test" DATABASE_URL="sqlite://$WORK/site.sqlite?mode=rwc"
+export RELAY_SECRET="only for this test"
+export DATABASE_URL="${DATABASE_URL:-postgres://tubernotes:tubernotes@localhost:5432/tubernotes}"
+export DATABASE_URL="${DATABASE_URL%/*}/tubernotes_link"
 export IROH_RELAY_HTTP_BEARER_TOKEN="$RELAY_SECRET" LOG_LEVEL=warn
 sed -e "s/5150/$PORT/" -e "s/3340/$RELAY_PORT/" "$SERVER/relay/development.toml" >"$WORK/relay.toml"
 
 # Becomes the site, so it is run where that is wanted: in the background, or
 # inside $().
 site() { cd "$SERVER" && exec "${CARGO_TARGET_DIR:-target}/debug/tubernotes-server" "$@"; }
+(site db reset) >"$WORK/reset.log" 2>&1 || { tail -20 "$WORK/reset.log" >&2; exit 1; }
 site start >"$WORK/site.log" 2>&1 &
 STARTED+=($!)
 iroh-relay --dev --config-path "$WORK/relay.toml" >"$WORK/relay.log" 2>&1 &

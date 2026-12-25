@@ -4,8 +4,11 @@
 !Cargo.lock
 !src
 !migration
-!assets
+!web
 !config/production.yaml
 !deploy/compose.yaml
 !deploy/Caddyfile
 **/target
+**/node_modules
+web/dist*
+web/e2e

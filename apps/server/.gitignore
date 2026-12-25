@@ -1,5 +1,3 @@
 /target
-*.sqlite
-*.sqlite-*
 *.local.yaml
 /deploy/.env

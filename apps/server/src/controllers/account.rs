@@ -1,15 +1,14 @@
-//! The account, in a browser.
+//! What the site says to the server, in JSON. The app has its own way in,
+//! `devices.rs`, with a token in place of a session.
 
 use axum::http::StatusCode;
 use chrono::Utc;
-use loco_rs::{
-    auth::session_store::sign_out_everywhere, controller::views::helpers::distance_of_time_in_words, prelude::*,
-};
+use loco_rs::{auth::session_store::sign_out_everywhere, prelude::*};
 use serde::{Deserialize, Serialize};
 
 use super::devices::who;
 use crate::{
-    data::attempts::Attempts,
+    data::{attempts::Attempts, settings::Settings},
     mailers::account::AccountMailer,
     models::{
         devices, letters,
@@ -20,63 +19,76 @@ use crate::{
 const WAIT: &str = "Too many tries. Wait 15 minutes and try again.";
 
 #[derive(Debug, Deserialize)]
-struct SignInForm {
+struct SignIn {
     email: String,
     password: String,
 }
 
 #[derive(Debug, Deserialize)]
-struct SignUpForm {
+struct SignUp {
     email: String,
     password: String,
     invite: String,
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct Invited {
-    #[serde(default)]
-    invite: String,
-}
-
 #[derive(Debug, Deserialize)]
-struct EmailForm {
+struct Forgot {
     email: String,
 }
 
 #[derive(Debug, Deserialize)]
-struct PasswordForm {
+struct Password {
     password: String,
 }
 
 #[derive(Debug, Deserialize)]
-struct ChangeForm {
+struct Change {
     current: String,
     password: String,
 }
 
+/// What every page is drawn with.
 #[derive(Debug, Serialize)]
-struct Row {
+struct Site {
+    email: Option<String>,
+    app_store: String,
+    contact: String,
+}
+
+#[derive(Debug, Serialize)]
+struct Account {
+    email: String,
+    devices: Vec<Device>,
+    most: u64,
+    /// Whether anything waits for an iPad that's closed.
+    waiting: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct Device {
     key: String,
     name: String,
-    seen: String,
+    /// Seconds since it last said it was awake.
+    since: i64,
 }
 
 fn attempts(ctx: &AppContext) -> Attempts {
     ctx.shared_store.get::<Attempts>().unwrap_or_default()
 }
 
-/// The page again, with what was wrong and what was typed but for a password.
-fn again(v: &TeraView, page: &str, problem: &str, email: &str, invite: &str) -> Result<Response> {
-    format::render().status(StatusCode::UNPROCESSABLE_ENTITY).view(
-        v,
-        page,
-        data!({ "problem": problem, "email": email, "invite": invite }),
-    )
+/// What was wrong, in words for a person, and the field it was wrong in.
+fn refuse(field: &str, message: &str) -> Result<Response> {
+    let status = if message == WAIT { StatusCode::TOO_MANY_REQUESTS } else { StatusCode::UNPROCESSABLE_ENTITY };
+    format::render().status(status).json(serde_json::json!({ "field": field, "message": message }))
 }
 
 #[debug_handler]
-async fn sign_in_page(ViewEngine(v): ViewEngine<TeraView>) -> Result<Response> {
-    format::render().view(&v, "sign-in.html", data!({}))
+async fn site(
+    MaybeCurrentUser(user): MaybeCurrentUser<users::Model>,
+    State(ctx): State<AppContext>,
+) -> Result<Response> {
+    let settings = Settings::of(&ctx)?;
+    format::json(Site { email: user.map(|user| user.email), app_store: settings.app_store, contact: settings.contact })
 }
 
 #[debug_handler]
@@ -84,28 +96,22 @@ async fn sign_in(
     ip: RemoteIP,
     session: Session,
     State(ctx): State<AppContext>,
-    ViewEngine(v): ViewEngine<TeraView>,
-    Form(form): Form<SignInForm>,
+    Json(form): Json<SignIn>,
 ) -> Result<Response> {
     let who = who(&ip, &form.email);
     if !attempts(&ctx).allow(&who) {
-        return again(&v, "sign-in.html", WAIT, &form.email, "");
+        return refuse("password", WAIT);
     }
     let Some(user) = users::Model::sign_in(&ctx.db, &form.email, &form.password).await? else {
-        return again(&v, "sign-in.html", "That email address and password don't match an account.", &form.email, "");
+        return refuse("password", "That email address and password don’t match an account.");
     };
     attempts(&ctx).clear(&who);
-    Ok((session.renew().set_user_id(&user.pid), format::redirect("/account")?).into_response())
+    Ok((session.renew().set_user_id(&user.pid), format::empty()?).into_response())
 }
 
 #[debug_handler]
 async fn sign_out(session: Session, State(_ctx): State<AppContext>) -> Result<Response> {
-    Ok((session.clear(), format::redirect("/")?).into_response())
-}
-
-#[debug_handler]
-async fn sign_up_page(ViewEngine(v): ViewEngine<TeraView>, Query(invited): Query<Invited>) -> Result<Response> {
-    format::render().view(&v, "sign-up.html", data!({ "invite": invited.invite }))
+    Ok((session.clear(), format::empty()?).into_response())
 }
 
 #[debug_handler]
@@ -113,56 +119,34 @@ async fn sign_up(
     ip: RemoteIP,
     session: Session,
     State(ctx): State<AppContext>,
-    ViewEngine(v): ViewEngine<TeraView>,
-    Form(form): Form<SignUpForm>,
+    Json(form): Json<SignUp>,
 ) -> Result<Response> {
     if !attempts(&ctx).allow(&format!("{ip} sign-up")) {
-        return again(&v, "sign-up.html", WAIT, &form.email, &form.invite);
+        return refuse("invite", WAIT);
     }
     match users::Model::sign_up(&ctx.db, &form.email, &form.password, &form.invite).await? {
-        Ok(user) => Ok((session.renew().set_user_id(&user.pid), format::redirect("/account")?).into_response()),
-        Err(refusal) => again(&v, "sign-up.html", refusal.words(), &form.email, &form.invite),
+        Ok(user) => Ok((session.renew().set_user_id(&user.pid), format::empty()?).into_response()),
+        Err(refusal) => refuse(refusal.field(), refusal.words()),
     }
-}
-
-async fn show(
-    ctx: &AppContext,
-    v: &TeraView,
-    user: &users::Model,
-    status: StatusCode,
-    problem: &str,
-) -> Result<Response> {
-    let now = Utc::now();
-    let rows: Vec<_> = devices::Model::all(&ctx.db, user.id)
-        .await?
-        .into_iter()
-        .map(|d| Row {
-            seen: distance_of_time_in_words(d.seen_at.with_timezone(&Utc), now, false),
-            key: d.key,
-            name: d.name,
-        })
-        .collect();
-    let waiting = letters::Model::waiting(&ctx.db, user.id).await?;
-    format::render().status(status).view(
-        v,
-        "account.html",
-        data!({
-            "signed_in": true,
-            "email": user.email,
-            "devices": rows,
-            "waiting": waiting > 0,
-            "problem": problem,
-        }),
-    )
 }
 
 #[debug_handler]
-async fn account(
-    CurrentUser(user): CurrentUser<users::Model>,
-    State(ctx): State<AppContext>,
-    ViewEngine(v): ViewEngine<TeraView>,
-) -> Result<Response> {
-    show(&ctx, &v, &user, StatusCode::OK, "").await
+async fn account(CurrentUser(user): CurrentUser<users::Model>, State(ctx): State<AppContext>) -> Result<Response> {
+    let now = Utc::now();
+    let devices = devices::Model::all(&ctx.db, user.id).await?;
+    format::json(Account {
+        waiting: letters::Model::waiting(&ctx.db, user.id).await? > 0,
+        email: user.email,
+        most: devices::MOST,
+        devices: devices
+            .into_iter()
+            .map(|d| Device {
+                since: (now - d.seen_at.with_timezone(&Utc)).num_seconds().max(0),
+                key: d.key,
+                name: d.name,
+            })
+            .collect(),
+    })
 }
 
 #[debug_handler]
@@ -172,7 +156,7 @@ async fn remove_device(
     Path(key): Path<String>,
 ) -> Result<Response> {
     devices::Model::remove(&ctx.db, user.id, &key).await?;
-    format::redirect("/account")
+    format::empty()
 }
 
 /// A new password signs everyone out, iPads among them: whoever knew the old
@@ -190,21 +174,19 @@ async fn change_password(
     session: Session,
     CurrentUser(user): CurrentUser<users::Model>,
     State(ctx): State<AppContext>,
-    ViewEngine(v): ViewEngine<TeraView>,
-    Form(form): Form<ChangeForm>,
+    Json(form): Json<Change>,
 ) -> Result<Response> {
-    let no = StatusCode::UNPROCESSABLE_ENTITY;
     if !attempts(&ctx).allow(&who(&ip, &user.email)) {
-        return show(&ctx, &v, &user, no, WAIT).await;
+        return refuse("current", WAIT);
     }
     if !user.has_password(&form.current) {
-        return show(&ctx, &v, &user, no, "That isn't your current password.").await;
+        return refuse("current", "That isn’t your current password.");
     }
     if !users::is_password(&form.password) {
-        return show(&ctx, &v, &user, no, Refusal::Password.words()).await;
+        return refuse("password", Refusal::Password.words());
     }
     change(&ctx, user, &form.password).await?;
-    Ok((session.clear(), format::redirect("/sign-in")?).into_response())
+    Ok((session.clear(), format::empty()?).into_response())
 }
 
 /// The account and everything of it here, sessions too.
@@ -221,34 +203,22 @@ async fn delete_account(
     session: Session,
     CurrentUser(user): CurrentUser<users::Model>,
     State(ctx): State<AppContext>,
-    ViewEngine(v): ViewEngine<TeraView>,
-    Form(form): Form<PasswordForm>,
+    Json(form): Json<Password>,
 ) -> Result<Response> {
-    let no = StatusCode::UNPROCESSABLE_ENTITY;
     if !attempts(&ctx).allow(&who(&ip, &user.email)) {
-        return show(&ctx, &v, &user, no, WAIT).await;
+        return refuse("password", WAIT);
     }
     if !user.has_password(&form.password) {
-        return show(&ctx, &v, &user, no, "That isn't your password.").await;
+        return refuse("password", "That isn’t your password.");
     }
     forget(&ctx, user).await?;
-    Ok((session.clear(), format::redirect("/")?).into_response())
+    Ok((session.clear(), format::empty()?).into_response())
 }
 
 #[debug_handler]
-async fn forgot_page(ViewEngine(v): ViewEngine<TeraView>) -> Result<Response> {
-    format::render().view(&v, "forgot.html", data!({}))
-}
-
-#[debug_handler]
-async fn forgot(
-    ip: RemoteIP,
-    State(ctx): State<AppContext>,
-    ViewEngine(v): ViewEngine<TeraView>,
-    Form(form): Form<EmailForm>,
-) -> Result<Response> {
+async fn forgot(ip: RemoteIP, State(ctx): State<AppContext>, Json(form): Json<Forgot>) -> Result<Response> {
     if !attempts(&ctx).allow(&format!("{ip} forgot")) {
-        return again(&v, "forgot.html", WAIT, &form.email, "");
+        return refuse("email", WAIT);
     }
     // KNOWN DEFECT: the email is sent before the answer, so an address with an
     // account takes longer to answer than one without, which tells them apart.
@@ -256,45 +226,36 @@ async fn forgot(
         AccountMailer::send_reset(&ctx, &user.email, &token).await?;
     }
     // The same whether or not there is an account.
-    format::render().view(&v, "forgot.html", data!({ "sent": true }))
-}
-
-#[debug_handler]
-async fn reset_page(ViewEngine(v): ViewEngine<TeraView>) -> Result<Response> {
-    format::render().view(&v, "reset.html", data!({}))
+    format::empty()
 }
 
 #[debug_handler]
 async fn reset(
     State(ctx): State<AppContext>,
-    ViewEngine(v): ViewEngine<TeraView>,
     Path(token): Path<String>,
-    Form(form): Form<PasswordForm>,
+    Json(form): Json<Password>,
 ) -> Result<Response> {
-    let problem = if !users::is_password(&form.password) {
-        Refusal::Password.words()
-    } else if let Some(user) = users::Model::find_by_reset(&ctx.db, &token).await? {
-        change(&ctx, user, &form.password).await?;
-        return format::redirect("/sign-in");
-    } else {
-        "That link has been used or is too old. Ask for another."
+    if !users::is_password(&form.password) {
+        return refuse("password", Refusal::Password.words());
+    }
+    let Some(user) = users::Model::find_by_reset(&ctx.db, &token).await? else {
+        return refuse("password", "That link has been used or is too old. Ask for another.");
     };
-    format::render().status(StatusCode::UNPROCESSABLE_ENTITY).view(&v, "reset.html", data!({ "problem": problem }))
+    change(&ctx, user, &form.password).await?;
+    format::empty()
 }
 
 pub fn routes() -> Routes {
     Routes::new()
-        .add("/sign-in", get(sign_in_page))
-        .add("/sign-in", post(sign_in))
-        .add("/sign-out", post(sign_out))
-        .add("/sign-up", get(sign_up_page))
-        .add("/sign-up", post(sign_up))
+        .prefix("/api/site")
+        .add("/", get(site))
+        .add("/session", post(sign_in))
+        .add("/session", delete(sign_out))
+        .add("/account", post(sign_up))
         .add("/account", get(account))
-        .add("/account/devices/{key}/remove", post(remove_device))
-        .add("/account/password", post(change_password))
+        .add("/account/password", put(change_password))
         .add("/account/delete", post(delete_account))
-        .add("/forgot", get(forgot_page))
+        .add("/account/devices/{key}", delete(remove_device))
         .add("/forgot", post(forgot))
-        .add("/reset/{token}", get(reset_page))
         .add("/reset/{token}", post(reset))
 }

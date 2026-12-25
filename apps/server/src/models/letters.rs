@@ -9,6 +9,7 @@ use sea_orm::{DbBackend, FromQueryResult, Statement};
 use uuid::Uuid;
 
 pub use super::_entities::letters::{self, ActiveModel, Column, Entity, Model};
+use super::users;
 use crate::data::secret;
 
 /// What may wait for one account.
@@ -103,9 +104,9 @@ impl Model {
             .await?)
     }
 
-    /// Leaves a letter, or replaces one of this iPad's own. The room is
-    /// counted and the letter written by one statement, so two at once can't
-    /// both have the last of it.
+    /// Leaves a letter, or replaces one of this iPad's own. An account's
+    /// letters are put one at a time, so two at once can't both have the last
+    /// of the room.
     ///
     /// # Errors
     /// When the database can't be asked.
@@ -119,16 +120,18 @@ impl Model {
         Self::sweep(db).await?;
         let size = i64::try_from(bytes.len()).map_err(|e| ModelError::Any(e.into()))?;
         let tag = tag(&bytes);
-        let done = db
+        let txn = db.begin().await?;
+        users::Model::hold(&txn, user).await?;
+        let done = txn
             .execute_raw(Statement::from_sql_and_values(
-                DbBackend::Sqlite,
+                DbBackend::Postgres,
                 "INSERT INTO letters (user_id, device_id, folder, name, tag, size, bytes, put_at)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
-                 WHERE ?6 + (SELECT COALESCE(SUM(size), 0) FROM letters
-                             WHERE user_id = ?1 AND NOT (folder = ?3 AND name = ?4)) <= ?9
+                 SELECT $1, $2, $3, $4, $5, $6, $7, $8
+                 WHERE $6 + (SELECT COALESCE(SUM(size), 0) FROM letters
+                             WHERE user_id = $1 AND NOT (folder = $3 AND name = $4)) <= $9
                  ON CONFLICT (user_id, folder, name) DO UPDATE
                  SET tag = excluded.tag, size = excluded.size, bytes = excluded.bytes, put_at = excluded.put_at
-                 WHERE device_id = excluded.device_id",
+                 WHERE letters.device_id = excluded.device_id",
                 [
                     user.into(),
                     device.into(),
@@ -142,6 +145,7 @@ impl Model {
                 ],
             ))
             .await?;
+        txn.commit().await?;
         Ok(if done.rows_affected() == 1 { Put::Kept } else { Put::Refused })
     }
 
@@ -166,7 +170,7 @@ impl Model {
     pub async fn waiting(db: &DatabaseConnection, user: i64) -> ModelResult<i64> {
         let sum = Entity::find()
             .select_only()
-            .column_as(Expr::cust("COALESCE(SUM(size), 0)"), "sum")
+            .column_as(Expr::cust("COALESCE(SUM(size), 0)::BIGINT"), "sum")
             .filter(Column::UserId.eq(user))
             .into_tuple::<i64>()
             .one(db)

@@ -48,6 +48,23 @@ jobs:
           key: server-${{ runner.os }}-${{ hashFiles('apps/server/Cargo.lock', 'crates/link/Cargo.lock') }}
           restore-keys: server-${{ runner.os }}-
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/server/web/package-lock.json
+
+      # The server hands these out, so its tests need them.
+      - name: Check and build the pages
+        working-directory: apps/server/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm run build
+
+      - name: Start the database
+        run: docker compose --file apps/server/compose.yaml up --detach --wait
+
       - name: Check the server's formatting and lints
         working-directory: apps/server
         run: |
@@ -57,6 +74,12 @@ jobs:
       - name: Test the server
         working-directory: apps/server
         run: cargo test --locked
+
+      - name: Test the pages in a browser
+        working-directory: apps/server/web
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:e2e
 
       - name: Test the link between iPads
         run: cargo test --locked --manifest-path crates/link/Cargo.toml

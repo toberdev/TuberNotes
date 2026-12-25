@@ -22,8 +22,7 @@ docker image inspect "$image" >/dev/null 2>&1 || docker pull --quiet "$image"
 rm -rf new && mkdir new
 box="$(docker create "$image")"
 docker cp --quiet "$box:/app/deploy/." new/
-# With the empty volume that creating it made.
-docker rm --volumes "$box" >/dev/null
+docker rm "$box" >/dev/null
 
 # Over .env, whose VERSION is only written once the build has started.
 run() { VERSION="$1" docker compose "${@:2}"; }
@@ -33,15 +32,16 @@ start() {
     run "$1" up --detach --wait --wait-timeout 30 --force-recreate caddy &&
     run "$1" up --detach --remove-orphans
 }
-data() { run "$1" run --rm --no-deps --no-TTY --entrypoint sh server -euc "$2"; }
+# Asks the database, which stays up. Nobody else may be asking: a copy is made
+# only while the server is stopped.
+sql() { run "$1" exec --no-TTY database psql --username=tubernotes --dbname=postgres --quiet --set=ON_ERROR_STOP=1 --command="$2"; }
 
 old=""
 if [[ -e compose.yaml ]]; then
   old="$(sed -n 's/^VERSION=//p' .env)"
   rm -rf old && mkdir old && cp compose.yaml Caddyfile old/
-  # Stopped, so that the copy is whole.
   run "$old" stop server
-  data "$old" 'rm -rf /data/old && mkdir /data/old && cp -p /data/tubernotes.sqlite* /data/old/' ||
+  { sql "$old" 'DROP DATABASE IF EXISTS before' && sql "$old" 'CREATE DATABASE before TEMPLATE tubernotes'; } ||
     { run "$old" start server; exit 1; }
 fi
 
@@ -53,8 +53,10 @@ if ! start "$new"; then
   if [[ -n $old ]]; then
     echo "error: $new didn't start, so $old is coming back" >&2
     run "$new" stop server
-    data "$new" 'rm -f /data/tubernotes.sqlite* && cp -p /data/old/* /data/'
     cp old/compose.yaml old/Caddyfile .
+    run "$old" up --detach --wait database
+    sql "$old" 'DROP DATABASE tubernotes WITH (FORCE)'
+    sql "$old" 'ALTER DATABASE before RENAME TO tubernotes'
     start "$old"
   else
     echo "error: $new didn't start" >&2
@@ -65,7 +67,7 @@ if ! start "$new"; then
 fi
 
 # People may delete their accounts, so no copy is left behind.
-data "$new" 'rm -rf /data/old'
+sql "$new" 'DROP DATABASE IF EXISTS before'
 sed -i "s/^VERSION=.*/VERSION=$new/" .env
 docker image prune --all --force --filter until=168h \
   --filter label=org.opencontainers.image.source >/dev/null

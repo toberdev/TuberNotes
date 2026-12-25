@@ -1,0 +1,18 @@
+#!/bin/bash
+# The site as these tests want it: on a port and a database of its own, which it
+# empties. Playwright starts it. Needs the database in ../compose.yaml, and
+# `npm run build` first. `e2e/server invite` prints an invitation instead.
+
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+export PORT=5160 LOG_LEVEL=warn
+export ADDRESS="http://localhost:$PORT"
+export DATABASE_URL="${DATABASE_URL:-postgres://tubernotes:tubernotes@localhost:5432/tubernotes}"
+export DATABASE_URL="${DATABASE_URL%/*}/tubernotes_e2e"
+site="${CARGO_TARGET_DIR:-target}/debug/tubernotes-server"
+
+if [[ ${1:-} == invite ]]; then exec "$site" task invite; fi
+cargo build --quiet --locked
+"$site" db reset
+exec "$site" start

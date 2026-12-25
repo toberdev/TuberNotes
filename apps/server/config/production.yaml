@@ -17,21 +17,22 @@ server:
       precompressed: false
       folder:
         uri: "/static"
-        path: "assets/static"
-      fallback: "assets/static/404.html"
+        path: "web/dist/static"
+      fallback: "web/dist/404.html"
+      cache_control: "public, max-age=14400"
     forgery_protection:
       enable: true
     fallback:
       enable: true
       code: 404
-      file: assets/static/404.html
+      file: web/dist/404.html
     limit_payload:
       body_limit: 9mb
     secure_headers:
       enable: true
       preset: github
       overrides:
-        Content-Security-Policy: "default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+        Content-Security-Policy: "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
         Referrer-Policy: "no-referrer"
     # The proxy in front adds the address it saw, last.
     remote_ip:
@@ -57,16 +58,10 @@ database:
   connect_timeout: 5000
   idle_timeout: 500
   min_connections: 1
-  # One writer is all SQLite has, and a request holds its connection only
-  # while it is asking something.
-  max_connections: 1
+  max_connections: 10
   auto_migrate: true
   dangerously_truncate: false
   dangerously_recreate: false
-  sqlite:
-    pragmas:
-      synchronous: FULL
-      secure_delete: ON
 
 auth:
   session:

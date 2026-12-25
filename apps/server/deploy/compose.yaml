@@ -1,5 +1,5 @@
-# The server on a computer of its own: Caddy for HTTPS, the site, and iroh's
-# relay. README.md, "Run it for real", says how to start it.
+# The server on a computer of its own: Caddy for HTTPS, the site, its database,
+# and iroh's relay. README.md, "Run it for real", says how to start it.
 name: tubernotes
 
 services:
@@ -23,6 +23,7 @@ services:
     restart: unless-stopped
     environment:
       ADDRESS: https://${DOMAIN:?}
+      DATABASE_URL: postgres://tubernotes:${DATABASE_PASSWORD:?}@database/tubernotes
       RELAY_URL: https://${RELAY_DOMAIN:?}
       RELAY_SECRET: ${RELAY_SECRET:?}
       SESSION_SECRET: ${SESSION_SECRET:?}
@@ -32,12 +33,30 @@ services:
       MAILER_PORT: ${MAILER_PORT:-587}
       MAILER_USER: ${MAILER_USER:?}
       MAILER_PASSWORD: ${MAILER_PASSWORD:?}
-    volumes:
-      - data:/data
+    depends_on:
+      database: { condition: service_healthy }
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+  # Everything worth keeping. A newer major version can't read an older one's
+  # files, so moving to one takes a dump and a restore.
+  database:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tubernotes
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      # By address: while it first sets itself up it answers on its socket only.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=tubernotes"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
 
   # iPads find each other through this, and send through it when they can't
   # connect directly. Its own port, 7842, tells an iPad its address on the
@@ -82,4 +101,4 @@ configs:
 
 volumes:
   caddy:
-  data:
+  database:

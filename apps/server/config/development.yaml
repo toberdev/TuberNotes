@@ -15,8 +15,9 @@ server:
       precompressed: false
       folder:
         uri: "/static"
-        path: "assets/static"
-      fallback: "assets/static/404.html"
+        path: "web/dist/static"
+      fallback: "web/dist/404.html"
+      cache_control: "public, max-age=14400"
     # The app sends no browser's headers and no cookie, so its requests need
     # no exception here.
     forgery_protection:
@@ -24,7 +25,7 @@ server:
     fallback:
       enable: true
       code: 404
-      file: assets/static/404.html
+      file: web/dist/404.html
     # A letter in the mailbox, and a little over so that the refusal is ours.
     limit_payload:
       body_limit: 9mb
@@ -33,7 +34,7 @@ server:
       enable: true
       preset: github
       overrides:
-        Content-Security-Policy: "default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+        Content-Security-Policy: "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
         Referrer-Policy: "no-referrer"
     remote_ip:
       enable: true
@@ -47,12 +48,12 @@ mailer:
   stub: true
 
 database:
-  uri: <%= get_env(name="DATABASE_URL", default="sqlite://tubernotes_development.sqlite?mode=rwc") %>
+  uri: <%= get_env(name="DATABASE_URL", default="postgres://tubernotes:tubernotes@localhost:5432/tubernotes") %>
   enable_logging: false
   connect_timeout: 2000
   idle_timeout: 500
   min_connections: 1
-  max_connections: 1
+  max_connections: 5
   auto_migrate: true
   dangerously_truncate: false
   dangerously_recreate: false

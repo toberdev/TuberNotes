@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use loco_rs::{
     Result,
-    app::{AppContext, Hooks, Initializer},
+    app::{AppContext, Hooks},
     bgworker::Queue,
     boot::{BootResult, StartMode, create_app},
     config::Config,
@@ -16,7 +16,6 @@ use std::path::Path;
 use crate::{
     controllers,
     data::{attempts::Attempts, settings::Settings},
-    initializers,
     models::{devices, invites, letters, users},
 };
 
@@ -41,10 +40,6 @@ impl Hooks for App {
         ctx.shared_store.insert(Settings::read(&ctx)?);
         ctx.shared_store.insert(Attempts::default());
         Ok(ctx)
-    }
-
-    async fn initializers(_ctx: &AppContext) -> Result<Vec<Box<dyn Initializer>>> {
-        Ok(vec![Box::new(initializers::view_engine::ViewEngineInitializer)])
     }
 
     fn routes(_ctx: &AppContext) -> AppRoutes {

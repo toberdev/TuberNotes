@@ -1,0 +1,6 @@
+/dist
+/dist-prerender
+/node_modules
+/playwright-report
+/test-results
+/.tanstack

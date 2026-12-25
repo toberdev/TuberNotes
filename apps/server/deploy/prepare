@@ -17,7 +17,9 @@ chmod 0440 /etc/sudoers.d/tubernotes
 visudo --check --quiet
 
 if [[ ! -e /opt/tubernotes/.env ]]; then
-  (umask 077 && sed -e "s/^SESSION_SECRET=$/&$(openssl rand -hex 32)/" \
-    -e "s/^RELAY_SECRET=$/&$(openssl rand -hex 32)/" .env.example >/opt/tubernotes/.env)
+  (umask 077 && cp .env.example /opt/tubernotes/.env)
+  for secret in SESSION_SECRET RELAY_SECRET DATABASE_PASSWORD; do
+    sed -i "s/^$secret=$/&$(openssl rand -hex 32)/" /opt/tubernotes/.env
+  done
   echo "now fill in /opt/tubernotes/.env"
 fi

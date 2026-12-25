@@ -214,9 +214,9 @@ async fn three_ipads_end_up_the_same_with_one_away() {
         agent: ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into(),
     };
     let invite = std::env::var("INVITE").expect("INVITE");
-    let form = format!("email={EMAIL}&password={}&invite={invite}", PASSWORD.replace(' ', "+"));
-    let signed_up = site.ask("POST", "/sign-up", None, form.into(), "application/x-www-form-urlencoded").0;
-    assert!((200..400).contains(&signed_up), "{signed_up}");
+    let form = serde_json::json!({ "email": EMAIL, "password": PASSWORD, "invite": invite }).to_string();
+    let signed_up = site.ask("POST", "/api/site/account", None, form.into(), "application/json").0;
+    assert_eq!(signed_up, 200);
 
     let [mut a, mut b, mut c] = [1, 2, 3].map(|n| Ipad::sign_in(&site, n));
     let ids = [&a, &b, &c].map(|ipad| ipad.id.clone());

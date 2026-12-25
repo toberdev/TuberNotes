@@ -1,0 +1,31 @@
+# The database, for working on the server and for its tests. The real one is in
+# deploy/.
+name: tubernotes-dev
+
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: tubernotes
+      POSTGRES_PASSWORD: tubernotes
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - database:/var/lib/postgresql/data
+    configs:
+      - source: more
+        target: /docker-entrypoint-initdb.d/more.sql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=tubernotes"]
+      interval: 1s
+      retries: 60
+
+configs:
+  # Tests empty theirs, so each kind has one of its own.
+  more:
+    content: |
+      CREATE DATABASE tubernotes_test;
+      CREATE DATABASE tubernotes_link;
+      CREATE DATABASE tubernotes_e2e;
+
+volumes:
+  database:

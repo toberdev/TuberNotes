@@ -1,0 +1,22 @@
+{
+    "arrowParens": "avoid",
+    "jsxSingleQuote": true,
+    "quoteProps": "consistent",
+    "semi": false,
+    "singleQuote": true,
+    "tabWidth": 4,
+    "trailingComma": "es5",
+    "importOrder": [
+        "<THIRD_PARTY_MODULES>",
+        "^@/lib/(.*)$",
+        "^@/components/(.*)$",
+        "^[./]"
+    ],
+    "importOrderSeparation": true,
+    "importOrderSortSpecifiers": true,
+    "plugins": [
+        "@trivago/prettier-plugin-sort-imports",
+        "prettier-plugin-tailwindcss"
+    ],
+    "tailwindStylesheet": "./src/app.css"
+}
