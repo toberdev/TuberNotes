@@ -56,7 +56,11 @@ Fill in `.env`, then:
 docker compose up --detach
 ```
 
-Caddy gets the certificates by itself. An account takes an invitation:
+Caddy gets the certificates by itself. The site may be behind Cloudflare's proxy,
+with its SSL mode on **Full (strict)**. The relay may not, because Cloudflare
+doesn't pass on UDP: set its name to **DNS only**.
+
+An account takes an invitation:
 
 ```bash
 docker compose exec server tubernotes-server task invite

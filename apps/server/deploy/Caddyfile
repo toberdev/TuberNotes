@@ -2,13 +2,22 @@
 	email {$CONTACT}
 	# One issuer, so that the relay knows which folder its certificate is in.
 	cert_issuer acme
+	# Cloudflare may stand in front of the site. These are its addresses, from
+	# https://www.cloudflare.com/ips, and only they may say who a visitor is.
+	servers {
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		client_ip_headers CF-Connecting-IP
+	}
 }
 
 {$DOMAIN} {
 	encode
 	# Only the relay asks this, and not from outside.
 	respond /relay/* 404
-	reverse_proxy server:5150
+	reverse_proxy server:5150 {
+		# The visitor's address alone: the server counts tries to sign in by it.
+		header_up X-Forwarded-For {client_ip}
+	}
 }
 
 {$RELAY_DOMAIN} {
