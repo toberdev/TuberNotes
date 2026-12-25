@@ -93,16 +93,17 @@ jobs:
           docker push "$IMAGE:$SHORT"
           docker push "$IMAGE:latest"
 
-  # The runner joins the tailnet for as long as this takes, and Tailscale says
-  # who it is, so there is no SSH key. All it may do there is run one script:
-  # apps/server/deploy/prepare. Skipped where DEPLOY_HOST isn't set, as in a
-  # fork.
+  # The runner joins the tailnet for as long as this takes. GitHub vouches for it
+  # to Tailscale, and Tailscale to the server, so there is no key to keep. All it
+  # may do there is run one script: apps/server/deploy/prepare. Skipped where
+  # DEPLOY_HOST isn't set, as in a fork.
   deploy:
     needs: image
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions: {}
+    permissions:
+      id-token: write
     environment:
       name: production
       url: https://${{ vars.DOMAIN }}
@@ -110,8 +111,8 @@ jobs:
       - name: Join the tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          oauth-client-id: ${{ vars.TS_CLIENT_ID }}
+          audience: api.tailscale.com/${{ vars.TS_CLIENT_ID }}
           tags: tag:ci-tubernotes
 
       - name: Update the server

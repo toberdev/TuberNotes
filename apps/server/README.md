@@ -88,18 +88,26 @@ That makes `/opt/tubernotes`, with a `.env` to fill in, and a `deploy` user who
 may only run `/opt/tubernotes/update`. The update goes back to the build before
 if the new one doesn't start.
 
-In Tailscale, make the tags `tag:ci-tubernotes` and `tag:tubernotes`, and give
-the server the second. Let the first reach the second on port 22, and add an SSH
-rule from one to the other for the user `deploy`. Then make an OAuth client that
-can write auth keys for `tag:ci-tubernotes`.
+On GitHub, make an environment called `production` that only `main` can use.
 
-On GitHub, make an environment called `production` that only `main` can use:
+In Tailscale, make a tag for the runner, `tag:ci-tubernotes`, and one for the
+server. Let the first reach the second on port 22, and add an SSH rule from one
+to the other for the user `deploy`. Then, under **Trust credentials**, add an
+**OpenID Connect** one for GitHub that can write auth keys for
+`tag:ci-tubernotes`. Its subject is what this prints, with
+`:environment:production` after it:
 
-| | Name | |
-|---|---|---|
-| Secret | `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` | the OAuth client |
-| Repository variable | `DEPLOY_HOST` | the server's name on the tailnet. Without it, nothing is deployed |
-| Repository variable | `DOMAIN`, `RELAY_DOMAIN` | as in `.env` |
+```bash
+gh api repos/OWNER/REPO/actions/oidc/customization/sub --jq .sub_claim_prefix
+```
+
+Nothing here is secret, so these are repository variables:
+
+| Name | |
+|---|---|
+| `TS_CLIENT_ID` | the credential's client ID |
+| `DOMAIN`, `RELAY_DOMAIN` | as in `.env` |
+| `DEPLOY_HOST` | the server's name on the tailnet. Without it, nothing is deployed |
 
 To go back to an older build, on the server:
 
