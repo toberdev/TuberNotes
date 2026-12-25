@@ -1,0 +1,83 @@
+# What has no default here has to be set, or the server doesn't start.
+logger:
+  enable: true
+  pretty_backtrace: false
+  level: <%= get_env(name="LOG_LEVEL", default="info") %>
+  format: json
+
+server:
+  port: <%= get_env(name="PORT", default="5150") %>
+  binding: <%= get_env(name="BINDING", default="0.0.0.0") %>
+  # Cookies are for https alone when this begins with it.
+  host: <%= get_env(name="ADDRESS") %>
+  middlewares:
+    static:
+      enable: true
+      must_exist: true
+      precompressed: false
+      folder:
+        uri: "/static"
+        path: "assets/static"
+      fallback: "assets/static/404.html"
+    forgery_protection:
+      enable: true
+    fallback:
+      enable: true
+      code: 404
+      file: assets/static/404.html
+    limit_payload:
+      body_limit: 9mb
+    secure_headers:
+      enable: true
+      preset: github
+      overrides:
+        Content-Security-Policy: "default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+        Referrer-Policy: "no-referrer"
+    # The proxy in front adds the address it saw, last.
+    remote_ip:
+      enable: true
+      source: RightmostXForwardedFor
+
+workers:
+  mode: ForegroundBlocking
+
+mailer:
+  smtp:
+    enable: true
+    host: <%= get_env(name="MAILER_HOST") %>
+    port: <%= get_env(name="MAILER_PORT", default="587") %>
+    secure: true
+    auth:
+      user: <%= get_env(name="MAILER_USER") %>
+      password: <%= get_env(name="MAILER_PASSWORD") %>
+
+database:
+  uri: <%= get_env(name="DATABASE_URL") %>
+  enable_logging: false
+  connect_timeout: 5000
+  idle_timeout: 500
+  min_connections: 1
+  # One writer is all SQLite has, and a request holds its connection only
+  # while it is asking something.
+  max_connections: 1
+  auto_migrate: true
+  dangerously_truncate: false
+  dangerously_recreate: false
+  sqlite:
+    pragmas:
+      synchronous: FULL
+      secure_delete: ON
+
+auth:
+  session:
+    secret: <%= get_env(name="SESSION_SECRET") %>
+    store: database
+    ttl: 1209600
+    sign_in_path: /sign-in
+
+settings:
+  address: '<%= get_env(name="ADDRESS") %>'
+  relay_url: '<%= get_env(name="RELAY_URL") %>'
+  relay_secret: '<%= get_env(name="RELAY_SECRET") %>'
+  contact: '<%= get_env(name="CONTACT") %>'
+  app_store: '<%= get_env(name="APP_STORE", default="") %>'

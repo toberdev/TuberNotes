@@ -1,0 +1,18 @@
+{# A screenshot with a heading and a line under it. `size` is "big" or "small": a row holds one of each. #}
+{% component feature(size: string, picture: string, alt: string, title: string, text: string) %}
+<li class="{{ size }}">
+  <img src="/static/shots/{{ picture }}.webp" alt="{{ alt }}" loading="lazy">
+  <h3>{{ title }}</h3>
+  <p>{{ text }}</p>
+</li>
+{% endcomponent feature %}
+
+{# One of a set of choices, of which one is always picked. The stylesheet shows the picture in the same place in line. #}
+{% component choice(set: string, title: string, text: string = "", picked: bool = false) -%}
+<label><input type="radio" name="{{ set }}"{% if picked %} checked{% endif %}><span>{{ title }}</span>{% if text %}<small>{{ text }}</small>{% endif %}</label>
+{%- endcomponent choice %}
+
+{# Where the app can be had, or that it can't be yet. #}
+{% component get(app_store: string) -%}
+{% if app_store %}<a class="button" href="{{ app_store }}">Get it free</a>{% else %}<p class="soon">Not on the App Store yet</p>{% endif %}
+{%- endcomponent get %}

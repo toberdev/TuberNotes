@@ -12,7 +12,7 @@
 
 TuberNotes is an app for handwritten notes. It has notebooks and whiteboards, opens PDFs, Word documents and PowerPoint decks as pages you can write on, and can search your handwriting.
 
-It isn't out yet, and this repository is empty apart from this page. The code will go here when it's ready.
+It isn't out yet, but the code is here and you can [build it yourself](#building-it).
 
 ## Writing
 
@@ -43,6 +43,30 @@ It uses your ChatGPT plan, or your own API key for Claude or OpenAI. The rest of
 Back up Goodnotes to a file and open that file in TuberNotes. Your notebooks land in the folders they were in, and you can still edit the handwriting. Audio recordings don't come across, and dashed lines turn solid.
 
 To take your notes somewhere else, export them as PDFs or images.
+
+## Building it
+
+You need a Mac with Xcode 26 or later, [XcodeGen](https://github.com/yonaskolb/XcodeGen) and [Rust](https://rustup.rs).
+
+```bash
+brew install xcodegen
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+cd apps/ipad
+Tools/setup
+open TuberNotes.xcodeproj
+```
+
+`Tools/setup` finds your Apple signing team and makes the Xcode project. Pick an iPad simulator and run it, or plug in an iPad and use `Tools/device`.
+
+| Folder | What's in it |
+|---|---|
+| [`apps/ipad`](apps/ipad) | the app |
+| [`apps/server`](apps/server) | the website, accounts, and sync for iPads that aren't awake at the same time |
+| [`crates/tubercore`](crates/tubercore) | the ink engine and the file format, in Rust |
+| [`crates/link`](crates/link) | the connection between iPads, in Rust |
+| [`Docs`](Docs) | the rules the app follows, its file format and its design |
+
+The server is optional, and [its README](apps/server/README.md) says how to run it with Docker. If you want to change something, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## When it's out
 

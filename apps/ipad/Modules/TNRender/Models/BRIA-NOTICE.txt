@@ -1,0 +1,7 @@
+BRIA RMBG-2.0 by BRIA AI
+https://huggingface.co/briaai/RMBG-2.0
+
+Pinned Core ML conversion by Vincent Gourbin, revision 0da071b52c402b293c8b13af9148bac21b4a8456
+https://huggingface.co/VincentGOURBIN/RMBG-2-CoreML
+Creative Commons Attribution-NonCommercial 4.0 International
+https://creativecommons.org/licenses/by-nc/4.0/

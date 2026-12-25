@@ -1,0 +1,9 @@
+# Only what the build reads: no database, no settings of this computer.
+*
+!Cargo.toml
+!Cargo.lock
+!src
+!migration
+!assets
+!config/production.yaml
+**/target

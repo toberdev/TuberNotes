@@ -1,0 +1,16 @@
+#!/bin/bash
+# Builds the connection between iPads, crates/link, as a static library for
+# the iPad, the simulator, or both.
+#
+#   Tools/build-tuberlink                  both
+#   Tools/build-tuberlink iphoneos         the iPad only
+#   Tools/build-tuberlink iphonesimulator  the simulator only
+#
+# Xcode runs this before every build of TNSync, the one target that links the
+# library. A Debug build links a quick one: the full one takes minutes, and
+# nothing in it runs per Pencil sample or per frame.
+set -euo pipefail
+
+profile=release
+[ "${CONFIGURATION:-Release}" = Debug ] && profile=quick
+exec "$(dirname "${BASH_SOURCE[0]}")/build-rust" crates/link libtuberlink.a "$profile" "${1:-all}"

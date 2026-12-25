@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Makes the list of Google Fonts the app carries, so browsing it asks no one.
+
+    Tools/fonts/list
+
+It writes Modules/TNRender/Fonts/: google-fonts.json, and the three licenses
+those fonts come under. What it writes is committed, so building the app
+doesn't run it. Run it again for a newer list; it needs git and the network,
+and no key.
+
+Two sources, both read here and never by the app:
+
+- the metadata in https://github.com/google/fonts: each family's kind,
+  scripts, designer and license, and gflanguages' sample words and alphabet
+  for each script;
+- https://fonts.google.com/metadata/fonts, what that site's own list is
+  drawn from: how popular each family is, and the styles Google serves. It is
+  not a documented API. The one that is, the Developer API, needs a key. If
+  it goes, the last list still works.
+
+A family in only one of the two is left out: the repository holds families
+Google doesn't serve. So is one whose colors iPadOS can't draw.
+"""
+import json, os, re, subprocess, sys, tempfile, unicodedata, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, '..', '..', 'Modules', 'TNRender', 'Fonts')
+REPO = 'https://github.com/google/fonts.git'
+SITE = 'https://fonts.google.com/metadata/fonts'
+WANTED = ['/ofl/*/METADATA.pb', '/apache/*/METADATA.pb', '/ufl/*/METADATA.pb',
+          '/ofl/lobster/OFL.txt', '/apache/robotoslab/LICENSE.txt', '/ufl/ubuntu/UFL.txt',
+          '/lang/Lib/gflanguages/data/languages/*', '/lang/Lib/gflanguages/data/scripts/*']
+
+KINDS = {'SERIF': 'serif', 'SANS_SERIF': 'sans', 'DISPLAY': 'display', 'HANDWRITING': 'handwriting', 'MONOSPACE': 'mono'}
+LICENSES = {'OFL': 'ofl', 'APACHE2': 'apache', 'UFL': 'ufl'}
+# Google's subsets that are no script of their own, or too few to look for.
+NOT_SCRIPTS = {'menu', 'symbols', 'symbols2', 'math', 'emoji', 'music', 'braille'}
+# The ones whose subset isn't its script's name, with the language whose words
+# and letters stand for it.
+SPOKEN = {'chinese-simplified': ('Chinese, simplified', 'zh_Hans'), 'chinese-traditional': ('Chinese, traditional', 'zh_Hant'),
+          'chinese-hongkong': ('Chinese, Hong Kong', 'yue_Hant'), 'japanese': ('Japanese', 'ja_Jpan'), 'korean': ('Korean', 'ko_Kore'),
+          'vietnamese': ('Vietnamese', 'vi_Latn'), 'latin': ('Latin', 'en_Latn'), 'cyrillic': ('Cyrillic', 'ru_Cyrl'),
+          'greek': ('Greek', 'el_Grek'), 'arabic': ('Arabic', 'ar_Arab'), 'hebrew': ('Hebrew', 'he_Hebr'), 'devanagari': ('Devanagari', 'hi_Deva')}
+# How many letters a script's preview may name, so its address stays short.
+MOST_LETTERS = 220
+# Latin's: all of ASCII, and the letters and marks of Europe's languages.
+# Every preview a person types in has them, whatever else it has.
+LATIN = ''.join(map(chr, range(0x21, 0x7F))) + 'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖØÙÚÛÜÝàáâãäåæçèéêëìíîïñòóôõöøùúûüýÿß“”‘’–—…•€£¥¿¡ȘșȚțẞ' + ''.join(map(chr, range(0x100, 0x180)))
+
+
+def strings(text, key):
+    """Every `key: "value"` in a textproto, at any depth, unescaped."""
+    return [re.sub(r'\\(.)', lambda m: {'n': '\n'}.get(m[1], m[1]), v)
+            for v in re.findall(rf'^\s*{key}: "((?:[^"\\]|\\.)*)"', text, re.M)]
+
+
+def read(path):
+    with open(path, encoding='utf-8') as file: return file.read()
+
+
+def letters(language):
+    """The letters a script is previewed with: its sample's first, then its
+    alphabet's, both cases, marks with nothing under them left out."""
+    base = ' '.join(strings(language, 'base') + strings(language, 'marks') + strings(language, 'numerals'))
+    spans = re.sub(r'(\S)-(\S)', lambda m: ''.join(map(chr, range(ord(m[1]), min(ord(m[2]), ord(m[1]) + 12) + 1))), base)
+    words = ''.join(strings(language, 'styles')[:1] + strings(language, 'tester')[:1])
+    found = dict.fromkeys(words + spans + spans.upper())
+    return ''.join(c for c in found if c not in ' \n\u25cc' and unicodedata.category(c)[0] in 'LMNPS')[:MOST_LETTERS]
+
+
+def scripts(data, wanted):
+    """Google's subsets as the app names them: a name, sample words, letters."""
+    languages = {n[:-10]: read(f'{data}/languages/{n}') for n in os.listdir(f'{data}/languages') if n.endswith('.textproto')}
+    named = {}
+    for name in os.listdir(f'{data}/scripts'):
+        text = read(f'{data}/scripts/{name}')
+        named[strings(text, 'name')[0].lower().replace(' ', '-').replace("'", '')] = (strings(text, 'name')[0], strings(text, 'id')[0])
+    made = {}
+    for subset in sorted(wanted):
+        if subset in SPOKEN:
+            name, language = SPOKEN[subset]
+        elif subset in named:
+            name, script = named[subset]
+            spoken = [(int((re.findall(r'^population: (\d+)', t, re.M) or ['0'])[0]), i) for i, t in languages.items()
+                      if i.endswith('_' + script) and strings(t, 'styles')]
+            if not spoken: continue
+            language = max(spoken)[1]
+        else:
+            continue
+        text = languages[language]
+        sample = strings(text, 'styles')
+        if sample: made[subset] = {'name': name, 'sample': sample[0], 'letters': LATIN if subset == 'latin' else letters(text)}
+    return made
+
+
+def main():
+    with tempfile.TemporaryDirectory() as work:
+        git = lambda *a: subprocess.run(['git', *a], cwd=work, check=True, capture_output=True, text=True).stdout.strip()
+        git('clone', '-q', '--depth', '1', '--filter=blob:none', '--no-checkout', REPO, '.')
+        git('sparse-checkout', 'set', '--no-cone', *WANTED)
+        git('checkout', '-q')
+        revision, day = git('log', '-1', '--format=%H %cs').split()
+        with urllib.request.urlopen(SITE, timeout=60) as reply:
+            site = {f['family']: f for f in json.load(reply)['familyMetadataList']}
+
+        families, seen = [], set()
+        for folder in ('ofl', 'apache', 'ufl'):
+            for name in sorted(os.listdir(f'{work}/{folder}')):
+                path = f'{work}/{folder}/{name}/METADATA.pb'
+                if not os.path.exists(path): continue
+                text = read(path)
+                family = re.search(r'^name: "(.*)"', text, re.M)[1]
+                served = site.get(family)
+                colors = served and served['colorCapabilities']
+                if not served or (colors and 'COLRV0' not in colors): continue
+                kinds = [KINDS[k] for k in dict.fromkeys(strings(text, 'category') + strings(text, 'classifications')) if k in KINDS]
+                subsets = [s.replace('-ext', '') for s in served['subsets'] if s not in NOT_SCRIPTS]
+                seen.update(subsets)
+                families.append((served['popularity'], family, {
+                    'name': family, 'kinds': kinds, 'scripts': list(dict.fromkeys(subsets)), 'main': strings(text, 'primary_script'),
+                    'styles': ' '.join(sorted(served['fonts'], key=lambda s: (int(s.rstrip('i')), s))),
+                    'license': LICENSES[strings(text, 'license')[0]], 'designer': re.search(r'^designer: "(.*)"', text, re.M)[1],
+                }))
+        known = scripts(f'{work}/lang/Lib/gflanguages/data', seen)
+        codes = script_codes(f'{work}/lang/Lib/gflanguages/data')
+        listed = []
+        for _, _, family in sorted(families, key=lambda f: f[:2]):
+            family['scripts'] = [s for s in family['scripts'] if s in known]
+            # What the font is for, first: the script its row shows words in.
+            first = [s for c in family.pop('main') for s in codes.get(c, []) if s in family['scripts']]
+            family['scripts'].sort(key=lambda s: (s not in first, s != 'latin', s))
+            listed.append(family)
+        os.makedirs(OUT, exist_ok=True)
+        with open(f'{OUT}/google-fonts.json', 'w', encoding='utf-8') as file:
+            file.write('{"revision":"%s","day":"%s","scripts":{\n' % (revision, day))
+            compact = lambda value: json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+            file.write(',\n'.join(f'{compact(k)}:{compact(v)}' for k, v in known.items()))
+            # A family to a line, so a newer list reads as a diff.
+            file.write('},"families":[\n' + ',\n'.join(map(compact, listed)) + ']}\n')
+        for source, name in (('ofl/lobster/OFL.txt', 'ofl.txt'), ('apache/robotoslab/LICENSE.txt', 'apache.txt'), ('ufl/ubuntu/UFL.txt', 'ufl.txt')):
+            text = read(f'{work}/{source}')
+            # The license alone: whose the font is comes from the font.
+            if name == 'ofl.txt': text = text[text.index('This Font Software is licensed'):]
+            with open(f'{OUT}/{name}', 'w', encoding='utf-8') as file: file.write(text.replace('\r\n', '\n').strip() + '\n')
+        print(f'{len(listed)} families, {len(known)} scripts, {os.path.getsize(f"{OUT}/google-fonts.json") // 1024} KB, google/fonts {revision[:9]} of {day}')
+
+
+def script_codes(data):
+    """Which subsets an ISO 15924 code in the metadata stands for."""
+    codes = {'Jpan': ['japanese'], 'Hira': ['japanese'], 'Kana': ['japanese'], 'Kore': ['korean'], 'Hans': ['chinese-simplified'],
+             'Hant': ['chinese-traditional', 'chinese-hongkong'], 'Aran': ['arabic']}
+    for name in os.listdir(f'{data}/scripts'):
+        text = read(f'{data}/scripts/{name}')
+        codes.setdefault(strings(text, 'id')[0], [strings(text, 'name')[0].lower().replace(' ', '-').replace("'", '')])
+    return codes
+
+
+if __name__ == '__main__':
+    sys.exit(main())

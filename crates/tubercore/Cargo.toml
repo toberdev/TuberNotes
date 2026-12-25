@@ -1,0 +1,26 @@
+[package]
+name = "tubercore"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+# staticlib for the iPad app; rlib so `cargo test` runs on any host.
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+# A panic must stop the app, not unwind into Swift: the Rust side of
+# "invalid states fail loud".
+panic = "abort"
+
+[profile.dev]
+panic = "abort"
+
+[dependencies]
+ed25519-dalek = "3.0.0"
+getrandom = "0.4.4"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+sha2 = "0.11.3"

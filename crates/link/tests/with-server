@@ -1,0 +1,41 @@
+#!/bin/bash
+# Runs tests/server.rs: three iPads against the real site and iroh's own relay,
+# all on this computer, with a database that is thrown away.
+#
+# Needs iroh-relay:
+#   cargo install iroh-relay --version 1.7.0 --features server
+set -euo pipefail
+
+LINK="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SERVER="$LINK/../../apps/server"
+WORK="$(mktemp -d)"
+STARTED=()
+trap 'kill "${STARTED[@]}" 2>/dev/null; wait 2>/dev/null; rm -rf "$WORK"' EXIT
+
+command -v iroh-relay >/dev/null || { sed -n 's/^#  *cargo/error: run cargo/p' "$0" >&2; exit 1; }
+cargo build --quiet --manifest-path "$SERVER/Cargo.toml"
+cargo test --quiet --no-run --manifest-path "$LINK/Cargo.toml" --test server
+
+# Not the ports a development server uses, which may be running.
+export PORT=5158 RELAY_PORT=3348
+export ADDRESS="http://localhost:$PORT" RELAY_URL="http://localhost:$RELAY_PORT"
+export RELAY_SECRET="only for this test" DATABASE_URL="sqlite://$WORK/site.sqlite?mode=rwc"
+export IROH_RELAY_HTTP_BEARER_TOKEN="$RELAY_SECRET" LOG_LEVEL=warn
+sed -e "s/5150/$PORT/" -e "s/3340/$RELAY_PORT/" "$SERVER/relay/development.toml" >"$WORK/relay.toml"
+
+# Becomes the site, so it is run where that is wanted: in the background, or
+# inside $().
+site() { cd "$SERVER" && exec "${CARGO_TARGET_DIR:-target}/debug/tubernotes-server" "$@"; }
+site start >"$WORK/site.log" 2>&1 &
+STARTED+=($!)
+iroh-relay --dev --config-path "$WORK/relay.toml" >"$WORK/relay.log" 2>&1 &
+STARTED+=($!)
+for url in "$ADDRESS" "$RELAY_URL"; do
+  curl --silent --output /dev/null --retry 40 --retry-delay 1 --retry-connrefused --max-time 5 "$url" ||
+    { tail -20 "$WORK"/*.log >&2; exit 1; }
+done
+
+INVITE="$(site task invite 2>/dev/null | sed -n 's/.*invite=//p' | tail -1)"
+export INVITE SITE="$ADDRESS"
+cargo test --quiet --manifest-path "$LINK/Cargo.toml" --test server -- --ignored ||
+  { tail -20 "$WORK"/*.log >&2; exit 1; }

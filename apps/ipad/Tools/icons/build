@@ -1,0 +1,17 @@
+#!/bin/bash
+# Turns the drawings in Tools/icons/drawings.py into the app's icons: a
+# symbol each in Modules/TNModel/Icons.xcassets, and Icon.swift's cases.
+#
+#   Tools/icons/build
+#
+# Needs Xcode's command line tools and Python 3. What it writes is committed,
+# so building the app doesn't run it.
+
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+xcrun --sdk macosx swiftc -O "$HERE/outline.swift" -o "$WORK/outline"
+PYTHONDONTWRITEBYTECODE=1 python3 "$HERE/symbols.py" "$WORK/outline" "$HERE/../.."

@@ -1,0 +1,71 @@
+logger:
+  enable: true
+  pretty_backtrace: true
+  level: <%= get_env(name="LOG_LEVEL", default="info") %>
+  format: compact
+
+server:
+  port: <%= get_env(name="PORT", default="5150") %>
+  binding: <%= get_env(name="BINDING", default="localhost") %>
+  host: <%= get_env(name="HOST", default="http://localhost") %>
+  middlewares: 
+    static:
+      enable: true
+      must_exist: true
+      precompressed: false
+      folder:
+        uri: "/static"
+        path: "assets/static"
+      fallback: "assets/static/404.html"
+    # The app sends no browser's headers and no cookie, so its requests need
+    # no exception here.
+    forgery_protection:
+      enable: true
+    fallback:
+      enable: true
+      code: 404
+      file: assets/static/404.html
+    # A letter in the mailbox, and a little over so that the refusal is ours.
+    limit_payload:
+      body_limit: 9mb
+    # The same as in production, so that a page it would break breaks here.
+    secure_headers:
+      enable: true
+      preset: github
+      overrides:
+        Content-Security-Policy: "default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+        Referrer-Policy: "no-referrer"
+    remote_ip:
+      enable: true
+      source: ConnectInfo
+
+workers:
+  mode: ForegroundBlocking
+
+# No mail leaves: a link to set a password is only recorded in memory.
+mailer:
+  stub: true
+
+database:
+  uri: <%= get_env(name="DATABASE_URL", default="sqlite://tubernotes_development.sqlite?mode=rwc") %>
+  enable_logging: false
+  connect_timeout: 2000
+  idle_timeout: 500
+  min_connections: 1
+  max_connections: 1
+  auto_migrate: true
+  dangerously_truncate: false
+  dangerously_recreate: false
+
+auth:
+  session:
+    store: database
+    ttl: 1209600
+    sign_in_path: /sign-in
+
+settings:
+  address: '<%= get_env(name="ADDRESS", default="http://localhost:5150") %>'
+  relay_url: '<%= get_env(name="RELAY_URL", default="http://localhost:3340") %>'
+  relay_secret: '<%= get_env(name="RELAY_SECRET", default="only for development") %>'
+  contact: '<%= get_env(name="CONTACT", default="hello@example.com") %>'
+  app_store: '<%= get_env(name="APP_STORE", default="") %>'

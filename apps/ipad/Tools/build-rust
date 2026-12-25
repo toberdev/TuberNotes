@@ -1,0 +1,50 @@
+#!/bin/bash
+# Builds one of the app's Rust crates as a static library for the iPad, the
+# simulator, or both. Run by Tools/build-tubercore and Tools/build-tuberlink.
+#
+#   Tools/build-rust <crate folder> <library file> <profile> [platform]
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+CRATE="$ROOT/$1" LIBRARY="$2" PROFILE="$3"
+export PATH="$HOME/.cargo/bin:$PATH"
+
+if ! command -v cargo >/dev/null; then
+  echo "error: cargo not found. Install Rust from https://rustup.rs, then:" >&2
+  echo "error:   rustup target add aarch64-apple-ios aarch64-apple-ios-sim" >&2
+  exit 1
+fi
+
+case "${4:-all}" in
+  iphoneos)        targets=(aarch64-apple-ios) ;;
+  iphonesimulator) targets=(aarch64-apple-ios-sim) ;;
+  all)             targets=(aarch64-apple-ios aarch64-apple-ios-sim) ;;
+  *) echo "error: unknown platform '$4'" >&2; exit 1 ;;
+esac
+
+for target in "${targets[@]}"; do
+  if ! rustup target list --installed | grep -qx "$target"; then
+    echo "error: Rust target $target is not installed. Run:" >&2
+    echo "error:   rustup target add $target" >&2
+    exit 1
+  fi
+  # Xcode's own environment names the SDK of the platform being built;
+  # cargo's linker step must not inherit it when it builds a build script
+  # for the Mac. The deployment target is the app's (project.yml), so the
+  # C that cc compiles, SQLite's, is built for the iPadOS the app runs on
+  # rather than for the SDK's own.
+  env -u SDKROOT IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-26.0}" \
+    cargo build --profile "$PROFILE" --locked --target "$target" --manifest-path "$CRATE/Cargo.toml"
+done
+
+# From Xcode: put the one library this build links where the target's
+# link phase looks for it. Copied only when it changed, so an unchanged
+# Rust side does not force a relink.
+if [ -n "${BUILT_PRODUCTS_DIR:-}" ] && [ "${#targets[@]}" -eq 1 ]; then
+  built="$CRATE/target/${targets[0]}/$PROFILE/$LIBRARY"
+  installed="$BUILT_PRODUCTS_DIR/$LIBRARY"
+  mkdir -p "$BUILT_PRODUCTS_DIR"
+  if ! cmp -s "$built" "$installed"; then
+    cp "$built" "$installed"
+  fi
+fi

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}New password · TuberNotes{% endblock title %}
+{% block main %}
+{% if sent is defined and sent %}
+<div class="card">
+  <h1>Check your email</h1>
+  <p>If that address has an account, a link is on its way. It works for 30 minutes.</p>
+</div>
+{% else %}
+<form class="card" method="post" action="/forgot">
+  <h1>New password</h1>
+  {% if problem is defined and problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+  <label>Email <input type="email" name="email" autocomplete="username" required value="{% if email is defined %}{{ email }}{% endif %}"></label>
+  <button>Send a link</button>
+</form>
+{% endif %}
+{% endblock main %}

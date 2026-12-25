@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 104" width="84" height="104" font-family="-apple-system, system-ui, sans-serif">
+<path d="M6 2h50l22 22v70a8 8 0 0 1 -8 8H14a8 8 0 0 1 -8 -8z" fill="#F7F8F9" stroke="#9AA0A8" stroke-width="2"/>
+<path d="M56 2v14a8 8 0 0 0 8 8h14" fill="none" stroke="#9AA0A8" stroke-width="2"/>
+<path d="M38 8v44" stroke="#60646C" stroke-width="7" stroke-dasharray="5 4"/>
+<text x="42" y="86" text-anchor="middle" font-size="17" font-weight="600" fill="#60646C">ZIP</text>
+</svg>

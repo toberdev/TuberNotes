@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Create an account · TuberNotes{% endblock title %}
+{% block main %}
+<form class="card" method="post" action="/sign-up">
+  <h1>Create an account</h1>
+  {% if problem is defined and problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+  <label>Invitation <input name="invite" autocomplete="off" required value="{% if invite is defined %}{{ invite }}{% endif %}"></label>
+  <label>Email <input type="email" name="email" autocomplete="username" required value="{% if email is defined %}{{ email }}{% endif %}"></label>
+  <label>Password <input type="password" name="password" autocomplete="new-password" minlength="10" required></label>
+  <p class="quiet">At least 10 characters</p>
+  <button>Create account</button>
+  <p class="quiet">See <a href="/privacy">what we keep</a>.</p>
+</form>
+{% endblock main %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Account · TuberNotes{% endblock title %}
+{% block main %}
+<h1>Account</h1>
+<p class="quiet">{{ email }}</p>
+{% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+
+<section>
+  <h2>iPads</h2>
+  {% if devices | length == 0 %}
+  <p>To add one, open Settings in TuberNotes, then Backup &amp; sync, then TuberNotes.</p>
+  {% else %}
+  <ul class="rows">
+    {% for device in devices %}
+    <li>
+      <div><strong>{{ device.name }}</strong><span class="quiet">Connected {{ device.seen }} ago</span></div>
+      <form method="post" action="/account/devices/{{ device.key }}/remove"><button class="plain">Remove</button></form>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="quiet">An iPad you remove keeps its notebooks and stops syncing.</p>
+  {% endif %}
+  {% if waiting %}<p>Some changes are waiting for an iPad that's closed. Open TuberNotes on it to get them.</p>{% endif %}
+</section>
+
+<section>
+  <h2>Password</h2>
+  <form method="post" action="/account/password">
+    <label>Current password <input type="password" name="current" autocomplete="current-password" required></label>
+    <label>New password <input type="password" name="password" autocomplete="new-password" minlength="10" required></label>
+    <p class="quiet">You and your iPads will have to sign in again.</p>
+    <button>Change password</button>
+  </form>
+</section>
+
+<section>
+  <h2>Delete account</h2>
+  <p>This removes your account, your list of iPads and any changes still waiting. It can't be undone. Notebooks stay on your iPads.</p>
+  <form method="post" action="/account/delete">
+    <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="danger">Delete account</button>
+  </form>
+</section>
+
+<form method="post" action="/sign-out"><button class="plain">Sign out</button></form>
+{% endblock main %}

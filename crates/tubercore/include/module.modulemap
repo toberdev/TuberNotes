@@ -1,0 +1,4 @@
+module TuberCore {
+    header "tubercore.h"
+    export *
+}

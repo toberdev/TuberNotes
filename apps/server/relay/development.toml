@@ -1,0 +1,20 @@
+# iroh's relay on this computer, beside `cargo run -- start`:
+#
+#   IROH_RELAY_HTTP_BEARER_TOKEN="only for development" \
+#     iroh-relay --dev --config-path relay/development.toml
+#
+# The token is the server's `relay_secret`. iroh-relay is installed by
+# `cargo install iroh-relay --version 1.7.0 --features server`.
+
+http_bind_addr = "127.0.0.1:3340"
+enable_metrics = false
+
+# Every key that connects is asked about, and only one on an account gets in.
+[access.http]
+url = "http://localhost:5150/relay/may-connect"
+
+# What one iPad may send through it. Two that reach each other directly send
+# nothing this way.
+[limits.client.rx]
+bytes_per_second = 4194304
+max_burst_bytes = 16777216

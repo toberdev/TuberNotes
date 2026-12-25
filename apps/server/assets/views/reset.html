@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}New password · TuberNotes{% endblock title %}
+{% block main %}
+<form class="card" method="post">
+  <h1>New password</h1>
+  {% if problem is defined and problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+  <label>Password <input type="password" name="password" autocomplete="new-password" minlength="10" required></label>
+  <p class="quiet">Your iPads will have to sign in again.</p>
+  <button>Save</button>
+</form>
+{% endblock main %}

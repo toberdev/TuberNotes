@@ -1,0 +1,94 @@
+# The website and server, and what connects the iPads to it. On Linux only, and
+# only when one of them changed. A push to main that passes becomes the image
+# that apps/server/deploy runs.
+name: server
+
+on:
+  pull_request:
+    paths: [apps/server/**, crates/link/**, .github/workflows/server.yml]
+  push:
+    branches: [main]
+    paths: [apps/server/**, crates/link/**, .github/workflows/server.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/iroh-relay
+            apps/server/target
+            crates/link/target
+          key: server-${{ runner.os }}-${{ hashFiles('apps/server/Cargo.lock', 'crates/link/Cargo.lock') }}
+          restore-keys: server-${{ runner.os }}-
+
+      - name: Check the server's formatting and lints
+        working-directory: apps/server
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test the server
+        working-directory: apps/server
+        run: cargo test --locked
+
+      - name: Test the link between iPads
+        run: cargo test --locked --manifest-path crates/link/Cargo.toml
+
+      # Three iPads against this server and iroh's own relay.
+      - name: Test them together
+        run: |
+          command -v iroh-relay || cargo install iroh-relay --version 1.7.0 --features server --locked
+          crates/link/tests/with-server
+
+  image:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Name the image
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tubernotes-server" >> "$GITHUB_ENV"
+          echo "SHORT=sha-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/server
+          load: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ env.SHORT }}
+          build-args: BUILD_SHA=${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
+      # The same Compose file and Caddyfile as a real one, on names that Caddy
+      # signs for itself.
+      - name: Start it behind Caddy and ask for a page
+        run: apps/server/deploy/try
+
+      - name: Publish
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:$SHORT"
+          docker push "$IMAGE:latest"

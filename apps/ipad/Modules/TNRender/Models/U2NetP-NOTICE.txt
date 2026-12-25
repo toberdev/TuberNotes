@@ -1,0 +1,11 @@
+U²-NetP by Xuebin Qin and contributors
+https://github.com/xuebinqin/U-2-Net
+https://arxiv.org/abs/2005.09007
+
+Core ML conversion by Daisuke Majima (john-rocky)
+https://github.com/john-rocky/CoreML-Models#segmentation
+https://drive.google.com/file/d/1D-quPGy33PzSEC6A7EBNv7mCyuiBlO08/view
+
+Distributed under the Apache License, Version 2.0. See U2NetP-LICENSE.txt.
+The model is the published 320 × 320 u2netp.mlmodel renamed U2NetPModel.mlmodel.
+SHA-256 f35a951dbb767d8434feafa490a28bb04c9cbcdbcace59b567b246efa3ca9551

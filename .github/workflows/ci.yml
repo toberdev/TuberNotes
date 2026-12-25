@@ -1,0 +1,213 @@
+# On Linux, the ink engine's own Rust tests. On macOS, the project generated from
+# project.yml and built once, then its tests in groups side by side, each on a
+# pinned simulator of its own.
+#
+# None builds Release. A build for friends is an archive, and an archive is
+# Release, so that configuration is compiled when one is made, or on your own
+# iPad by Tools/device --release. The Rust tests are on Linux because they need
+# nothing Apple's.
+#
+# Green means it compiled and the tests passed. It proves nothing about Pencil
+# feel, stroke fidelity, palm rejection, or page-turn quality — those need a
+# person holding an iPad. See CONTRIBUTING.md, "Device evidence".
+
+name: ci
+
+# The server has a workflow of its own, server.yml, so work on it alone uses no
+# macOS time.
+on:
+  pull_request:
+    paths-ignore: [apps/server/**, .github/workflows/server.yml]
+  push:
+    branches: [main]
+    paths-ignore: [apps/server/**, .github/workflows/server.yml]
+
+permissions:
+  contents: read
+
+# A newer push makes an in-flight run irrelevant.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The engine is plain Rust, built as an rlib beside the iPad's staticlib so
+  # that cargo test runs on any host (crates/tubercore/Cargo.toml). Its tests
+  # are the record round-trips and the refusals of a corrupt page.
+  ink-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test the ink engine
+        run: cargo test --release --locked --manifest-path crates/tubercore/Cargo.toml
+
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/ipad
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # Why the simulator is pinned: CONTRIBUTING.md, "CI is the arbiter".
+      # Fail here, naming what this runner actually has.
+      - name: Verify the pinned simulator exists
+        run: |
+          PIN=Tools/pinned-simulator
+          if [ ! -s "$PIN" ]; then
+            echo "::error::$PIN is missing or empty; there is no pinned simulator to build against"
+            exit 1
+          fi
+          SIM="$(< "$PIN")"
+          if ! xcrun simctl list devices available | grep -qF "$SIM ("; then
+            echo "::error::pinned simulator '$SIM' is not on this runner"
+            echo "available iPads:"
+            xcrun simctl list devices available | grep -i ipad || echo "  none"
+            exit 1
+          fi
+          echo "TN_SIM_NAME=$SIM" >> "$GITHUB_ENV"
+
+      # project.yml includes Local.xcconfig, so generation fails outright
+      # without it. Simulator builds are not code-signed, so an empty team is
+      # correct here — this is not a place to put a real one.
+      - name: Write Local.xcconfig
+        run: |
+          cat > Local.xcconfig <<'EOF'
+          TN_DEVELOPMENT_TEAM =
+          TN_BUNDLE_ID_PREFIX = com.performave.tubernotes
+          EOF
+
+      # The ink engine is Rust (crates/tubercore). TNModel's pre-build script
+      # builds it for the platform being built, through Tools/build-tubercore,
+      # so the runner needs both iOS targets. Its own tests run in the
+      # ink-engine job.
+      - name: Install the ink engine's Rust targets
+        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+
+      # The .xcodeproj is a build artifact and is gitignored. Regenerating here
+      # guarantees CI compiles what project.yml describes, and that nobody's
+      # local Xcode edits silently became load-bearing.
+      - name: Generate the project
+        run: xcodegen generate
+
+      # Builds Debug, the app and the test bundles. SWIFT_TREAT_WARNINGS_AS_ERRORS
+      # is set for every configuration in project.yml, so a clean exit also means
+      # no new warnings.
+      - name: Build the app and its tests
+        run: |
+          mkdir -p Artifacts
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project TuberNotes.xcodeproj \
+            -scheme TuberNotes \
+            -destination "platform=iOS Simulator,name=$TN_SIM_NAME" \
+            -derivedDataPath DerivedData \
+            2>&1 | tee Artifacts/build.log
+
+      # In one file: an artifact doesn't keep what may be run and what may not.
+      - name: Pack what was built
+        run: tar -czf products.tgz -C DerivedData/Build Products
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: products
+          path: apps/ipad/products.tgz
+          retention-days: 1
+          compression-level: 0
+
+      - name: Upload the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-build
+          path: apps/ipad/Artifacts/
+          retention-days: 14
+
+  # Some tests read the source they were built from, so the checkout is needed
+  # here too, and is in the same place on every runner.
+  test:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/ipad
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: modules
+            only: TNTests
+          - name: app
+            only: TuberNotesTests
+          - name: ui-1
+            only: >-
+              TuberNotesUITests/OrganizeUITests TuberNotesUITests/CalendarUITests TuberNotesUITests/ColorMenuUITests
+              TuberNotesUITests/PagesUITests TuberNotesUITests/LockUITests TuberNotesUITests/ReviewUITests
+          - name: ui-2
+            only: >-
+              TuberNotesUITests/KeyboardUITests TuberNotesUITests/WheelUITests TuberNotesUITests/LayersUITests
+              TuberNotesUITests/HomeUITests TuberNotesUITests/PresentUITests TuberNotesUITests/TableUITests
+          # Whatever no other group names, so a new test is never left out.
+          - name: the-rest
+            skip: >-
+              TNTests TuberNotesTests
+              TuberNotesUITests/OrganizeUITests TuberNotesUITests/CalendarUITests TuberNotesUITests/ColorMenuUITests
+              TuberNotesUITests/PagesUITests TuberNotesUITests/LockUITests TuberNotesUITests/ReviewUITests
+              TuberNotesUITests/KeyboardUITests TuberNotesUITests/WheelUITests TuberNotesUITests/LayersUITests
+              TuberNotesUITests/HomeUITests TuberNotesUITests/PresentUITests TuberNotesUITests/TableUITests
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: products
+          path: apps/ipad
+
+      - name: Test
+        env:
+          ONLY: ${{ matrix.only }}
+          SKIP: ${{ matrix.skip }}
+        run: |
+          mkdir -p Artifacts DerivedData/Build
+          tar -xzf products.tgz -C DerivedData/Build
+          groups=()
+          for t in $ONLY; do groups+=("-only-testing:$t"); done
+          for t in $SKIP; do groups+=("-skip-testing:$t"); done
+          set -o pipefail
+          xcodebuild test-without-building \
+            -xctestrun DerivedData/Build/Products/*.xctestrun \
+            -destination "platform=iOS Simulator,name=$(< Tools/pinned-simulator)" \
+            -parallel-testing-enabled NO \
+            "${groups[@]}" \
+            2>&1 | tee Artifacts/test.log
+
+      # A green run with zero tests is a false pass — xcodebuild exits 0 when a
+      # scheme runs nothing. Require evidence that tests actually executed.
+      #
+      # The count must be non-zero. A real log contains "Executed 0 tests" for
+      # suites that legitimately hold none, so [0-9]+ here would match a run
+      # that executed nothing at all — which is the exact failure this step
+      # exists to catch. Negative-tested against a synthetic zero-test log.
+      - name: Refuse a run with no executed tests
+        run: |
+          if ! grep -qE 'Test run with [1-9][0-9]* test|Executed [1-9][0-9]* test' Artifacts/test.log; then
+            echo "::error::test log shows no executed tests; refusing to count this as a pass"
+            exit 1
+          fi
+
+      # Every run keeps its logs, so a red one can be read without running it
+      # again.
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-${{ matrix.name }}
+          path: apps/ipad/Artifacts/
+          retention-days: 14

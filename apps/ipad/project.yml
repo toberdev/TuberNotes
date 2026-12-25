@@ -1,0 +1,605 @@
+name: TuberNotes
+
+options:
+  bundleIdPrefix: com.performave.tubernotes
+  # A framework two levels down (TNCanvas under TNEditor) must still be
+  # embedded in the app, or dyld refuses to launch it.
+  transitivelyLinkDependencies: true
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+
+# Per-developer signing lives in Local.xcconfig, which is gitignored and
+# written by Tools/setup. A team ID committed here would make every
+# peer's checkout dirty the moment they built.
+configFiles:
+  Debug: Local.xcconfig
+  Release: Local.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEVELOPMENT_TEAM: $(TN_DEVELOPMENT_TEAM)
+    CODE_SIGN_STYLE: Automatic
+    # Every target is one package, so `package` is the honest default for a
+    # declaration one module up the graph needs and nobody outside the app
+    # should ever see. `public` here would mean "part of a shipped framework's
+    # API", and nothing in this repository ships a framework.
+    SWIFT_PACKAGE_NAME: TuberNotes
+    # crates/tubercore/include holds the C header and module map of the Rust
+    # ink engine. Only TNModel imports it, but every target that imports
+    # TNModel compiles against a module that names it.
+    # crates/link/include is the same for the connection between iPads, which
+    # TNSync alone imports.
+    SWIFT_INCLUDE_PATHS: $(inherited) $(SRCROOT)/../../crates/tubercore/include $(SRCROOT)/../../crates/link/include
+    # The engine is built for Apple silicon simulators only.
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+    # The widgets, which need an app group and a second bundle identifier on
+    # the developer's own team. A simulator asks for neither, so they are
+    # always built and embedded for one. For an iPad they are when
+    # Local.xcconfig says TN_WIDGETS = YES; otherwise they are compiled,
+    # neither signed nor embedded, and the app is signed without the group,
+    # so it builds and runs for whoever has set up nothing. The second half
+    # of each name below is what TN_WIDGETS says, or nothing.
+    "TN_WIDGETS[sdk=iphonesimulator*]": YES
+    TN_APP_GROUP: group.$(TN_BUNDLE_ID_PREFIX)
+    TN_GROUP_ENTITLEMENTS_YES: TuberNotesWidgets/AppGroup.entitlements
+    TN_SIGNS_WIDGETS_YES: YES
+    TN_SIGNS_WIDGETS_NO: NO
+    TN_SIGNS_WIDGETS_: NO
+    TN_LEAVES_OUT_NO: TuberNotesWidgets.appex
+    TN_LEAVES_OUT_: TuberNotesWidgets.appex
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+    Release:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: ""
+
+# The module graph, bottom first:
+#
+#   TNCore <- TNModel <- TNFormat <- TNRender <- TNNotebook <- TNEditor <- TuberNotes
+#                    \__ TNCanvas <-------------------------/         TNLibrary <-/
+#                    \__ TNAssistant <------------------------------------------/
+#
+# TuberNotesWidgets is a program of its own beside the app, on TNModel and
+# TNCore alone: a widget opens neither the library nor a page. What the two
+# share is the folder TuberNotesShared, which both compile.
+#
+# TNCanvas depends on TNModel and TNCore only: the runtime cannot name the
+# format, the notebook, or the library. The app depends on TNEditor and
+# never on TNCanvas. The build does not refuse either import, because every
+# framework resolves from one products directory; ContractStructureTests does.
+targetTemplates:
+  # Every framework target below the app. Same product shape, same warnings.
+  Framework:
+    type: framework
+    platform: iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TN_BUNDLE_ID_PREFIX).${target_name}
+        TARGETED_DEVICE_FAMILY: "2"
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        # No SwiftUI below the app target — the compiler's answer to the
+        # Contract's Structure rule that nothing below the app imports SwiftUI.
+        #
+        # It is spelled as a module alias, not as an absent link, because an
+        # absent link does not forbid anything: Swift autolinks an imported
+        # system framework and the linker finds it in the SDK, so a framework
+        # target that never lists SwiftUI still builds if a file imports it.
+        # `-module-alias SwiftUI=<nothing>` makes `import SwiftUI` resolve to
+        # a module that does not exist. A planted `import SwiftUI` in a
+        # framework fails with:
+        #
+        #   Modules/TNCanvas/PageCanvasController.swift:1:8: error: unable to
+        #   resolve module dependency: 'TuberSwiftUIIsNotBelowTheAppTarget'
+        #
+        # — which is why the alias is named a sentence rather than a letter:
+        # the alias name is the whole of the error message a contributor sees.
+        #
+        # Only SwiftUI is banned this way. UIKit and CoreGraphics cannot be:
+        # Foundation requires CoreGraphics, and an alias breaks the
+        # *transitive* load as well as the written import ("missing required
+        # module 'UIKit'"). Which targets may import those stays a
+        # `ContractStructureTests` rule, written per module.
+        OTHER_SWIFT_FLAGS: $(inherited) -module-alias SwiftUI=TuberSwiftUIIsNotBelowTheAppTarget
+
+targets:
+
+  # Logging and the one trap. Foundation + os.
+  TNCore:
+    templates: [Framework]
+    sources:
+      - path: Modules/TNCore
+    settings:
+      base:
+        # The widgets link it.
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  # Durable values and identities, and the ink engine. CoreGraphics for
+  # value types only (CGImage crosses the seams as an immutable value). No
+  # I/O. No UIKit, except TextTypesetting.swift: the typesetting builder the
+  # renderer and the live text view share, which the checker names by file.
+  #
+  # The one target that links the Rust ink engine, crates/tubercore, and the
+  # one that imports it (InkEngine.swift). Every stroke's shape and every
+  # page's ink bytes come through here, so the canvas, the renderer and
+  # the notebook share one engine and one copy of it.
+  TNModel:
+    templates: [Framework]
+    sources:
+      - path: Modules/TNModel
+    preBuildScripts:
+      - name: Build the ink engine (Rust)
+        # Runs every build; cargo itself skips the work when nothing changed.
+        script: |
+          "$SRCROOT/Tools/build-tubercore" "$PLATFORM_NAME"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(BUILT_PRODUCTS_DIR)/libtubercore.a
+    dependencies:
+      - target: TNCore
+      # Found in the build products directory, where build-tubercore puts the
+      # slice for the platform being built. Listed here rather than in
+      # OTHER_LDFLAGS so that Xcode relinks when the Rust side changes.
+      - framework: libtubercore.a
+        implicit: true
+        embed: false
+    settings:
+      base:
+        # The Rust build writes into crates/tubercore/target, which a sandboxed
+        # script phase may not touch.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # The widgets link it.
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  # The package format: layout, codecs, the ink container, the planner, the
+  # store actor, and the file-primitive seam. Names a file API only in
+  # PosixFileSystem.swift.
+  TNFormat:
+    templates: [Framework]
+    sources:
+      - path: Modules/TNFormat
+    dependencies:
+      - target: TNModel
+      - target: TNCore
+
+  # Composites, paper, thumbnails, import normalization: CoreGraphics,
+  # CoreText, ImageIO. Ink is drawn from the engine's shapes (TNModel). No
+  # UIKit, no view, no frame-frequency state.
+  TNRender:
+    templates: [Framework]
+    sources:
+      - path: Modules/TNRender
+    dependencies:
+      - target: TNFormat
+      - target: TNModel
+      - target: TNCore
+
+  # The notebook: custody, page states, the save engine, history. No UIKit,
+  # no I/O (the store seam).
+  TNNotebook:
+    templates: [Framework]
+    sources:
+      - path: Modules/TNNotebook
+    dependencies:
+      - target: TNRender
+      - target: TNFormat
+      - target: TNModel
+      - target: TNCore
+
+  # The library: the tree, the trash, the checkout ledger, the identity
+  # index. LibraryStore is the one file that names a file API.
+  TNLibrary:
+    templates: [Framework]
+    sources:
+      - path: Modules/TNLibrary
+    dependencies:
+      - target: TNNotebook
+      - target: TNRender
+      - target: TNFormat
+      - target: TNModel
+      - target: TNCore
+
+  # The cloud: a person's own storage behind one small protocol, the services
+  # it can be, encryption, and the engine that backs a library up to it and
+  # keeps two in step (Docs/Cloud.md). No view.
+  #
+  # The one target that links the connection between iPads, crates/link, and
+  # the one that imports it (LinkNode.swift).
+  TNSync:
+    templates: [Framework]
+    sources:
+      - path: Modules/TNSync
+    preBuildScripts:
+      - name: Build the connection between iPads (Rust)
+        # Runs every build, as the ink engine's does.
+        script: |
+          "$SRCROOT/Tools/build-tuberlink" "$PLATFORM_NAME"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(BUILT_PRODUCTS_DIR)/libtuberlink.a
+    settings:
+      base:
+        # The Rust build writes into crates/link/target.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # What Rust exports is used in here alone. Hidden, the linker leaves
+        # out what nothing calls, and the names.
+        OTHER_LDFLAGS: $(inherited) -Wl,-unexported_symbol,__R* -Wl,-unexported_symbol,_tl_*
+    dependencies:
+      - framework: libtuberlink.a
+        implicit: true
+        embed: false
+      # What iroh asks the system about the network and its certificates.
+      - sdk: Network.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: libresolv.tbd
+      - target: TNLibrary
+      - target: TNFormat
+      - target: TNModel
+      - target: TNCore
+
+  # Recordings: the microphone, the recognizer that reads their words, and
+  # playing one back. No view, and nothing a page is drawn from.
+  TNRecording:
+    templates: [Framework]
+    sources:
+      - path: Modules/TNRecording
+    dependencies:
+      - target: TNFormat
+      - target: TNModel
+      - target: TNCore
+
+  # The assistant: a provider behind a small protocol, the one file that
+  # opens a network connection, the one that touches the keychain, and a
+  # conversation's state. Below the app and beside the rest: it names no
+  # notebook, renderer or canvas, so nothing it does can reach a page
+  # (Docs/Contract.md, Structure).
+  TNAssistant:
+    templates: [Framework]
+    sources:
+      - path: Modules/TNAssistant
+    dependencies:
+      - target: TNModel
+      - target: TNCore
+
+  # The driven canvas runtime. Depends on TNModel only: it cannot name the
+  # format, the notebook, or the library.
+  TNCanvas:
+    templates: [Framework]
+    sources:
+      - path: Modules/TNCanvas
+    dependencies:
+      - target: TNModel
+      - target: TNCore
+
+  # The one target that names both TNCanvas and TNNotebook: the binding
+  # and the editor view model. The app depends on this and never on
+  # TNCanvas directly.
+  TNEditor:
+    templates: [Framework]
+    sources:
+      - path: Modules/TNEditor
+    dependencies:
+      - target: TNCanvas
+      - target: TNNotebook
+      - target: TNRender
+      - target: TNFormat
+      - target: TNModel
+      - target: TNCore
+
+  TuberNotes:
+    type: application
+    platform: iOS
+    sources:
+      - path: TuberNotesApp
+      - path: TuberNotesShared
+    # What no INFOPLIST_KEY_ setting can say, merged with the generated rest:
+    # the app's own file, a `.spud`, a GoodNotes notebook and GoodNotes'
+    # backup open here from Files or a share sheet. GoodNotes' type is
+    # imported, so an iPad without GoodNotes knows it too. Each comes in as a
+    # copy, so none is edited in its place.
+    info:
+      path: TuberNotesApp/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # What each cloud service knows this app by, from Local.xcconfig. They
+        # are not secrets; they are per developer. One left out leaves its
+        # service out of reach.
+        TNGoogleClientID: $(TN_GOOGLE_CLIENT_ID)
+        TNDropboxAppKey: $(TN_DROPBOX_APP_KEY)
+        TNSite: $(TN_SITE)
+        TNMicrosoftClientID: $(TN_MICROSOFT_CLIENT_ID)
+        # Where the app leaves its widgets what they show (GlanceStore).
+        TNAppGroup: $(TN_APP_GROUP)
+        # A recording goes on while another app is in front.
+        UIBackgroundModes: [audio]
+        LSSupportsOpeningDocumentsInPlace: true
+        # As many windows as the person opens, and a notebook in one of them at a
+        # time (Docs/Contract.md, "Windows"). Their scenes are configured in
+        # code (MenuBar).
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations: {}
+        # A window with a notebook in it (WindowScene).
+        NSUserActivityTypes: [com.tubernotes.window]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: TuberNotes notebook
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes: [com.tubernotes.spud]
+          - CFBundleTypeName: GoodNotes notebook
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.goodnotesapp.goodnotes.v5]
+          # GoodNotes' backup of everything. Other zips are refused in words.
+          - CFBundleTypeName: GoodNotes backup
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.zip-archive]
+          - CFBundleTypeName: Font
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.truetype-ttf-font, public.opentype-font, public.truetype-collection-font]
+          - CFBundleTypeName: PDF
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
+          - CFBundleTypeName: PowerPoint deck
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.openxmlformats.presentationml.presentation
+              - org.openxmlformats.presentationml.presentation.macroenabled
+              - org.openxmlformats.presentationml.slideshow
+              - org.openxmlformats.presentationml.slideshow.macroenabled
+              - org.openxmlformats.presentationml.template
+              - org.openxmlformats.presentationml.template.macroenabled
+              - com.microsoft.powerpoint.ppt
+              - com.microsoft.powerpoint.pps
+              - com.microsoft.powerpoint.pot
+          - CFBundleTypeName: Word document
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.openxmlformats.wordprocessingml.document
+              - org.openxmlformats.wordprocessingml.document.macroenabled
+              - org.openxmlformats.wordprocessingml.template
+              - org.openxmlformats.wordprocessingml.template.macroenabled
+              - com.microsoft.word.doc
+              - com.microsoft.word.dot
+              - public.rtf
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.tubernotes.spud
+            UTTypeDescription: TuberNotes notebook
+            UTTypeConformsTo: [public.data, public.composite-content]
+            UTTypeTagSpecification:
+              public.filename-extension: [spud]
+          # What a drag carries within the app, from window to window too: an
+          # element, a layer, items of Home, a page and an open notebook's tab.
+          - UTTypeIdentifier: com.tubernotes.element
+            UTTypeDescription: TuberNotes element
+            UTTypeConformsTo: [public.data]
+          - UTTypeIdentifier: com.tubernotes.items
+            UTTypeDescription: TuberNotes library items
+            UTTypeConformsTo: [public.data]
+          - UTTypeIdentifier: com.tubernotes.tab
+            UTTypeDescription: TuberNotes open notebook
+            UTTypeConformsTo: [public.data]
+          - UTTypeIdentifier: com.tubernotes.page
+            UTTypeDescription: TuberNotes page
+            UTTypeConformsTo: [public.data]
+          - UTTypeIdentifier: com.tubernotes.layer
+            UTTypeDescription: TuberNotes layer
+            UTTypeConformsTo: [public.data]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.goodnotesapp.goodnotes.v5
+            UTTypeDescription: GoodNotes notebook
+            UTTypeConformsTo: [public.zip-archive, public.composite-content]
+            UTTypeTagSpecification:
+              public.filename-extension: [goodnotes]
+    dependencies:
+      - target: TNEditor
+      - target: TNLibrary
+      - target: TNSync
+      - target: TNRecording
+      - target: TNAssistant
+      - target: TNNotebook
+      - target: TNRender
+      - target: TNFormat
+      - target: TNModel
+      - target: TNCore
+      - target: TuberNotesWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TN_BUNDLE_ID_PREFIX)
+        PRODUCT_NAME: TuberNotes
+        CODE_SIGN_ENTITLEMENTS: $(TN_GROUP_ENTITLEMENTS_$(TN_WIDGETS))
+        EXCLUDED_SOURCE_FILE_NAMES: $(TN_LEAVES_OUT_$(TN_WIDGETS))
+        # The version, MAJOR.MINOR.PATCH: CONTRIBUTING.md, "Commits, versions
+        # and the changelog". The build number below is raised for every archive.
+        # The widgets take both: iOS refuses an app whose widgets have others.
+        MARKETING_VERSION: &version "0.1.0"
+        CURRENT_PROJECT_VERSION: &build "1"
+        TARGETED_DEVICE_FAMILY: "2"
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        # All four orientations: the library browser letterboxed on a landscape
+        # iPad, and the portrait pin was lifted on 2026-08-08. The coupled
+        # bound moved with it — PageProjection.widestSupportedViewportPoints is
+        # 1376 (the 13-inch iPad Pro's long edge), and PageGeometryTests holds
+        # the pairing: re-pinning portrait without lowering the bound leaves it
+        # safely conservative, but widening support without raising it is the
+        # trap the test names.
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        # The share sheet's Save Image row: iOS kills an app that offers a
+        # picture and has no reason for the photo library. A consequence of
+        # exporting a page as a PNG, not a feature of its own.
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Saves the exported page to your photo library.
+        # Take Photo and Scan Document: iOS terminates an app that presents a
+        # camera controller with no reason for the camera, and nothing in this
+        # suite presents a view controller, so CI cannot catch its absence.
+        # One string covers both legs — the camera is opened by
+        # UIImagePickerController for a photo and by
+        # VNDocumentCameraViewController for a scan.
+        INFOPLIST_KEY_NSCameraUsageDescription: Takes a photo or scans a document straight into your notes.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Records audio into your notes and writes down what is said.
+        # Full access, because less than that is only the right to add events,
+        # which the app never does.
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: Shows your events on your planner pages. TuberNotes only reads your calendars and never changes them.
+        # Without a reason iOS ends an app that asks for Face ID. Touch ID and
+        # the passcode need none.
+        INFOPLIST_KEY_NSFaceIDUsageDescription: Opens your locked notebooks.
+        # Two iPads on one network sync without going through the relay.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Syncs with your other iPads on the same network.
+        GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: NO
+
+  # The widgets (Docs/Contract.md, "Outside the app"). They read what the app
+  # left them in the app group and link nothing that could open the library.
+  TuberNotesWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: TuberNotesWidgets
+      - path: TuberNotesShared
+    info:
+      path: TuberNotesWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: TuberNotes
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        TNAppGroup: $(TN_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    dependencies:
+      - target: TNModel
+      - target: TNCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TN_BUNDLE_ID_PREFIX).widgets
+        CODE_SIGN_ENTITLEMENTS: $(TN_GROUP_ENTITLEMENTS_$(TN_WIDGETS))
+        CODE_SIGNING_ALLOWED: $(TN_SIGNS_WIDGETS_$(TN_WIDGETS))
+        MARKETING_VERSION: *version
+        CURRENT_PROJECT_VERSION: *build
+        TARGETED_DEVICE_FAMILY: "2"
+        ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: NO
+
+  TuberNotesTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: TuberNotesTests
+      # The fonts both suites make, and Google's side of them.
+      - path: TNTests/FontSupport.swift
+      # The made-up PowerPoint deck and Word document both bundles read.
+      - path: TNTests/SlideDeckSupport.swift
+      - path: TNTests/WordDocumentSupport.swift
+    dependencies:
+      - target: TuberNotes
+      # Linked but not embedded: the host app already carries them, and a
+      # second copy inside the test bundle is a second copy of every global.
+      - target: TNEditor
+        embed: false
+      - target: TNCanvas
+        embed: false
+      - target: TNLibrary
+        embed: false
+      - target: TNSync
+        embed: false
+      - target: TNRecording
+        embed: false
+      - target: TNAssistant
+        embed: false
+      - target: TNNotebook
+        embed: false
+      - target: TNRender
+        embed: false
+      - target: TNFormat
+        embed: false
+      - target: TNModel
+        embed: false
+      - target: TNCore
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TN_BUNDLE_ID_PREFIX).tests
+        GENERATE_INFOPLIST_FILE: YES
+
+  # New's double tap, delivered by the system: a second tap within its
+  # interval is the one thing here a unit test cannot hand the button.
+  TuberNotesUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: TuberNotesUITests
+    dependencies:
+      - target: TuberNotes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TN_BUNDLE_ID_PREFIX).uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: TuberNotes
+
+  # Logic tests: no host app, so a run is the frameworks and the tests and
+  # nothing else. Frameworks are embedded because there is no app to carry
+  # them.
+  TNTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: TNTests
+    dependencies:
+      - target: TNEditor
+      - target: TNCanvas
+      - target: TNLibrary
+      - target: TNSync
+      - target: TNRecording
+      - target: TNAssistant
+      - target: TNNotebook
+      - target: TNRender
+      - target: TNFormat
+      - target: TNModel
+      - target: TNCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TN_BUNDLE_ID_PREFIX).v2tests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "2"
+
+schemes:
+  TuberNotes:
+    build:
+      targets:
+        TuberNotes: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - TuberNotesTests
+        - TNTests
+        - TuberNotesUITests
+  # The wall-clock benchmarks in HistoryEntryCostTests run only when
+  # TN_BENCHMARKS is set: a starved simulator fails them, so the gate skips
+  # them. A scheme's skippedTests and selectedTests do not reach Swift
+  # Testing suites, which is why this is a variable and not a test list.
+  TuberNotesBenchmarks:
+    build:
+      targets:
+        TuberNotes: all
+    test:
+      # Debug, like the gate: @testable needs testability, and the bounds
+      # were measured on Debug builds.
+      config: Debug
+      environmentVariables:
+        TN_BENCHMARKS: "1"
+      targets:
+        - TNTests
+        # The page-arrival benchmark hosts a window, so it lives in the
+        # hosted suite.
+        - TuberNotesTests

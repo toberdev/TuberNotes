@@ -1,0 +1,43 @@
+#!/bin/bash
+# Starts what compose.yaml describes on this computer, with names only it has
+# and certificates Caddy signs itself, asks for a few things, and takes it all
+# away again. Needs Docker, and ports 80, 443 and 7842 free.
+#
+#   apps/server/deploy/try           with the image already built or pulled
+#   apps/server/deploy/try --build   builds it first
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+export DOMAIN=notes.localhost RELAY_DOMAIN=relay.localhost CONTACT=nobody@example.com
+export SESSION_SECRET="$(openssl rand -hex 32)" RELAY_SECRET="$(openssl rand -hex 32)"
+export MAILER_HOST=localhost MAILER_USER=nobody MAILER_PASSWORD=nothing
+# Where Caddy keeps the ones it signs itself.
+export CERTIFICATES=local
+
+WORK="$(mktemp -d)"
+# On .localhost names Caddy signs for itself, once it isn't told whom to ask,
+# and nothing in its container trusts what it signed.
+sed -e '/cert_issuer/d' -e 's/tls_server_name.*/&\n\t\t\ttls_insecure_skip_verify/' Caddyfile >"$WORK/Caddyfile"
+cat >"$WORK/try.yaml" <<YAML
+services:
+  caddy:
+    volumes: ["$WORK/Caddyfile:/etc/caddy/Caddyfile:ro"]
+YAML
+stack() { docker compose --env-file /dev/null --project-name tubernotes-try --file compose.yaml --file "$WORK/try.yaml" "$@"; }
+trap 'stack down --volumes --timeout 5 >/dev/null 2>&1; rm -rf "$WORK"' EXIT
+fail() { echo "error: $1" >&2; stack ps >&2; stack logs --tail 30 >&2; exit 1; }
+
+stack up --detach --wait --wait-timeout 90 "$@" server caddy || fail "it didn't start"
+stack up --detach relay
+
+ask() { curl --silent --insecure --output /dev/null --write-out '%{http_code}' --max-time 5 --retry 20 --retry-delay 1 --retry-connrefused \
+  --resolve "$DOMAIN:443:127.0.0.1" --resolve "$RELAY_DOMAIN:443:127.0.0.1" "$@" || true; }
+expect() { local got; got="$(ask "${@:2}")"; [[ $got == "$1" ]] || fail "wanted $1 and got $got from ${*:2}"; echo "ok $1 ${*: -1}"; }
+
+expect 200 "https://$DOMAIN/"
+expect 200 "https://$DOMAIN/static/site.css"
+expect 404 "https://$DOMAIN/nothing-here"
+expect 404 --request POST "https://$DOMAIN/relay/may-connect"
+stack exec --no-TTY server tubernotes-server task invite 2>/dev/null | grep "^https://$DOMAIN/sign-up?invite=" >/dev/null || fail "no invitation"
+echo "ok an invitation"
+expect 200 "https://$RELAY_DOMAIN/healthz"

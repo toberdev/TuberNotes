@@ -1,0 +1,130 @@
+import Foundation
+import TNModel
+
+/// A layer's record: `{ layerID, kind, transform, locked, <kind>: payload }`,
+/// and `raised` for a layer above any of the ink. A table's is whole here, as a
+/// copy or a saved element holds it; `apart` leaves its rows and columns out,
+/// which are objects of their own in the space (`TableObjects.swift`).
+///
+/// The payload object is keyed by the kind's name so the kind is checked
+/// before its payload is parsed. One encoder and one decoder, both the
+/// format's.
+package enum LayerFile {
+    package static func encode(_ layer: Layer, apart: Bool = false) throws(FormatFault) -> Data {
+        switch layer.payload {
+        case .image(let image): try Codecs.encode(Body(layer: layer, payload: image))
+        case .pdf(let pdf): try Codecs.encode(Body(layer: layer, payload: pdf))
+        case .link(let link): try Codecs.encode(Body(layer: layer, payload: link))
+        case .text(let text): try Codecs.encode(Body(layer: layer, payload: text))
+        case .note(let note): try Codecs.encode(Body(layer: layer, payload: note))
+        case .tape(let tape): try Codecs.encode(Body(layer: layer, payload: tape))
+        case .sticky(let note): try Codecs.encode(Body(layer: layer, payload: note))
+        case .shape(let shape): try Codecs.encode(Body(layer: layer, payload: shape))
+        case .arrow(let arrow): try Codecs.encode(Body(layer: layer, payload: arrow))
+        case .leaf(let leaf): try Codecs.encode(Body(layer: layer, payload: leaf))
+        case .table(let table): apart ? try Codecs.encode(Body(layer: layer, payload: TableFiles.Own(table))) : try Codecs.encode(Body(layer: layer, payload: table))
+        }
+    }
+
+    /// A layer, or why this file is not one. Corruption, a kind this build
+    /// does not write among it, is the layer's fault, never the page file's
+    /// or the notebook's. `parts` are the rows and columns of a table that is
+    /// apart from them.
+    package static func decode(_ data: Data, expecting expected: LayerID, parts: TableLayer? = nil) -> Result<Layer, LayerFault> {
+        let object: [String: Any]
+        do {
+            object = try Codecs.topLevelObject(of: data)
+        } catch {
+            return .failure(.fileUnreadable(expected, error.description))
+        }
+        guard let idString = object["layerID"] as? String, let uuid = UUID.canonical(idString) else {
+            return .failure(.fileUnreadable(expected, "layerID is not a canonical UUID"))
+        }
+        let found = LayerID(raw: uuid)
+        guard found == expected else { return .failure(.idMismatch(expected: expected, found: found)) }
+        guard let kindName = object["kind"] as? String else {
+            return .failure(.fileUnreadable(expected, "missing key kind"))
+        }
+        guard let kind = LayerKind(rawValue: kindName) else {
+            return .failure(.fileUnreadable(expected, "layer kind \(kindName) is not one this build writes"))
+        }
+        do {
+            let layer = switch kind {
+            case .image: try Body.layer(from: data, LayerPayload.image)
+            case .pdf: try Body.layer(from: data, LayerPayload.pdf)
+            case .link: try Body.layer(from: data, LayerPayload.link)
+            case .text: try Body.layer(from: data, LayerPayload.text)
+            case .note: try Body.layer(from: data, LayerPayload.note)
+            case .tape: try Body.layer(from: data, LayerPayload.tape)
+            case .sticky: try Body.layer(from: data, LayerPayload.sticky)
+            case .shape: try Body.layer(from: data, LayerPayload.shape)
+            case .arrow: try Body.layer(from: data, LayerPayload.arrow)
+            case .leaf: try Body.layer(from: data, LayerPayload.leaf)
+            case .table:
+                if let parts {
+                    try Body<TableFiles.Own>.layer(from: data) { .table(parts.with(hasHeader: $0.hasHeader)) }
+                } else {
+                    try Body.layer(from: data, LayerPayload.table)
+                }
+            }
+            return .success(try layer.validated())
+        } catch let fault as LayerFault {
+            return .failure(fault)
+        } catch let fault as FormatFault {
+            return .failure(.fileUnreadable(expected, fault.description))
+        } catch {
+            return .failure(.fileUnreadable(expected, String(describing: error)))
+        }
+    }
+}
+
+private struct AnyKey: CodingKey {
+    var stringValue: String
+    var intValue: Int? { nil }
+    init(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+}
+
+/// The layer file's shape, with the payload under the key named by `kind`.
+private struct Body<Payload: Codable>: Codable {
+    let layerID: LayerID
+    let kind: String
+    let transform: PageSpaceTransform
+    let locked: Bool
+    let raised: Int64?
+    let payload: Payload
+
+    init(layer: Layer, payload: Payload) {
+        self.layerID = layer.id
+        self.kind = layer.payload.kind.rawValue
+        self.transform = layer.transform
+        self.locked = layer.locked
+        self.raised = layer.raised
+        self.payload = payload
+    }
+
+    static func layer(from data: Data, _ payload: (Payload) -> LayerPayload) throws(FormatFault) -> Layer {
+        let body = try Codecs.decodeStrict(Self.self, from: data)
+        return Layer(id: body.layerID, transform: body.transform, payload: payload(body.payload), locked: body.locked, raised: body.raised)
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: AnyKey.self)
+        layerID = try container.decode(LayerID.self, forKey: AnyKey(stringValue: "layerID"))
+        kind = try container.decode(String.self, forKey: AnyKey(stringValue: "kind"))
+        transform = try container.decode(PageSpaceTransform.self, forKey: AnyKey(stringValue: "transform"))
+        locked = try container.decode(Bool.self, forKey: AnyKey(stringValue: "locked"))
+        raised = try container.decodeIfPresent(Int64.self, forKey: AnyKey(stringValue: "raised"))
+        payload = try container.decode(Payload.self, forKey: AnyKey(stringValue: kind))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: AnyKey.self)
+        try container.encode(layerID, forKey: AnyKey(stringValue: "layerID"))
+        try container.encode(kind, forKey: AnyKey(stringValue: "kind"))
+        try container.encode(transform, forKey: AnyKey(stringValue: "transform"))
+        try container.encode(locked, forKey: AnyKey(stringValue: "locked"))
+        try container.encodeIfPresent(raised, forKey: AnyKey(stringValue: "raised"))
+        try container.encode(payload, forKey: AnyKey(stringValue: kind))
+    }
+}

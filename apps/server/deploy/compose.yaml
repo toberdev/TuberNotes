@@ -1,0 +1,86 @@
+# The server on a computer of its own: Caddy for HTTPS, the site, and iroh's
+# relay. README.md, "Run it for real", says how to start it.
+name: tubernotes
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?}
+      RELAY_DOMAIN: ${RELAY_DOMAIN:?}
+      CONTACT: ${CONTACT:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on:
+      server: { condition: service_healthy }
+
+  # No port of its own: it trusts the address Caddy says a request came from.
+  server:
+    image: ghcr.io/toberdev/tubernotes-server:${VERSION:-latest}
+    build: ..
+    restart: unless-stopped
+    environment:
+      ADDRESS: https://${DOMAIN:?}
+      RELAY_URL: https://${RELAY_DOMAIN:?}
+      RELAY_SECRET: ${RELAY_SECRET:?}
+      SESSION_SECRET: ${SESSION_SECRET:?}
+      CONTACT: ${CONTACT:?}
+      APP_STORE: ${APP_STORE:-}
+      MAILER_HOST: ${MAILER_HOST:?}
+      MAILER_PORT: ${MAILER_PORT:-587}
+      MAILER_USER: ${MAILER_USER:?}
+      MAILER_PASSWORD: ${MAILER_PASSWORD:?}
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # iPads find each other through this, and send through it when they can't
+  # connect directly. Its own port, 7842, tells an iPad its address on the
+  # internet, which is what makes a direct connection likely. That port needs a
+  # certificate, so it reads Caddy's. Until Caddy has one, it stops and starts
+  # again.
+  relay:
+    image: n0computer/iroh-relay:v1.7.0
+    restart: unless-stopped
+    command: ["--config-path", "/relay.toml"]
+    ports: ["7842:7842/udp"]
+    environment:
+      IROH_RELAY_HTTP_BEARER_TOKEN: ${RELAY_SECRET:?}
+    configs:
+      - source: relay
+        target: /relay.toml
+    volumes:
+      - caddy:/caddy:ro
+    depends_on:
+      server: { condition: service_healthy }
+
+configs:
+  relay:
+    content: |
+      enable_metrics = false
+      enable_quic_addr_discovery = true
+      relay_urls = ["https://${RELAY_DOMAIN:?}/"]
+
+      [tls]
+      cert_mode = "Reloading"
+      manual_cert_path = "/caddy/caddy/certificates/${CERTIFICATES:-acme-v02.api.letsencrypt.org-directory}/${RELAY_DOMAIN:?}/${RELAY_DOMAIN:?}.crt"
+      manual_key_path = "/caddy/caddy/certificates/${CERTIFICATES:-acme-v02.api.letsencrypt.org-directory}/${RELAY_DOMAIN:?}/${RELAY_DOMAIN:?}.key"
+
+      # Every key that connects is asked about, and only one on an account gets in.
+      [access.http]
+      url = "http://server:5150/relay/may-connect"
+
+      # What one iPad may send through it.
+      [limits.client.rx]
+      bytes_per_second = 4194304
+      max_burst_bytes = 16777216
+
+volumes:
+  caddy:
+  data:

@@ -1,0 +1,15 @@
+#!/bin/bash
+# Builds the Rust ink engine, crates/tubercore, as a static library for the
+# iPad, the simulator, or both.
+#
+#   Tools/build-tubercore                  both
+#   Tools/build-tubercore iphoneos         the iPad only
+#   Tools/build-tubercore iphonesimulator  the simulator only
+#
+# Xcode runs this before every build of TNModel, the one target that links
+# the library, passing $PLATFORM_NAME; cargo rebuilds only when a Rust file
+# changed. Always release, in every Xcode configuration: the engine runs per
+# Pencil sample, and a debug build of it would add latency a person feels.
+set -euo pipefail
+
+exec "$(dirname "${BASH_SOURCE[0]}")/build-rust" crates/tubercore libtubercore.a release "${1:-all}"

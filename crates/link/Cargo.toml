@@ -1,0 +1,43 @@
+[package]
+name = "tuberlink"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+# staticlib for the iPad app, linked into TNSync alone; rlib for the tests.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+blake3 = "1.8"
+getrandom = "0.4.4"
+# Without the defaults. `fast-apple-datapath` calls Apple functions that aren't
+# public, which the App Store turns away, and `portmapper` asks the router to
+# open a port.
+iroh = { version = "1.7.0", default-features = false, features = ["tls-ring-ml-kem"] }
+n0-error = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.45", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+chacha20poly1305 = "0.10"
+iroh-relay = { version = "1.7.0", features = ["server"] }
+ureq = { version = "3", default-features = false, features = ["json"] }
+
+[profile.dev.package."*"]
+debug = false
+
+# What a Debug build of the app links: a release build takes minutes, and
+# nothing here runs per frame.
+[profile.quick]
+inherits = "release"
+opt-level = 1
+lto = false
+codegen-units = 16
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
