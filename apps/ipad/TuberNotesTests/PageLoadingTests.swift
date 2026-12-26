@@ -194,6 +194,29 @@ final class PageLoadingTests: HostingSuite {
         await editor.close()
     }
 
+    @Test("A page out of sight rests once it has drawn, draws what changes on it, and is up again as it comes into view")
+    func outOfSightRests() async throws {
+        let editor = try await open(pages: 5, strokes: 2)
+        let runtime = editor.runtime, ids = editor.notebook.pageIDs
+        func isResting(_ index: Int) -> Bool? {
+            runtime.canvases[ids[index]].map { $0.surface.renderer.isResting($0.surface.glass) }
+        }
+        try await waitUntil { isResting(1) == true }
+        #expect(isResting(0) == false, "the one in view never does: ink comes to it at any moment")
+
+        let beside = try #require(runtime.canvases[ids[1]]).surface.renderer
+        beside.owe()
+        #expect(isResting(1) == false)
+        // Only a frame drawn takes it back to rest.
+        try await waitUntil { isResting(1) == true }
+
+        settle(runtime, at: 1)
+        #expect(isResting(1) == false)
+        try await waitUntil { isResting(0) == true && isResting(2) == true }
+        #expect(isResting(1) == false)
+        await editor.close()
+    }
+
     // MARK: Memory
 
     @Test("Swiping through three hundred pages keeps what the notebook holds inside its budget, and the canvases few")

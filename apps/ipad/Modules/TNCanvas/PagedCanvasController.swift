@@ -1947,6 +1947,7 @@ package final class PagedCanvasController: UIViewController, CanvasSurface, Page
         scrollView.addSubview(canvas.view)
         canvas.didMove(toParent: self)
         canvases[page] = canvas
+        canvas.surface.isSeen = pagesInView.contains(page)
         if descriptor.board != nil { pageDidZoom(page, to: canvas.camera.zoom) }
         if let placeholder = placeholders.removeValue(forKey: page) {
             placeholder.removeFromSuperview()
@@ -2651,6 +2652,7 @@ package final class PagedCanvasController: UIViewController, CanvasSurface, Page
         let shown = shownIndices().map { Array(order[$0]) } ?? []
         guard shown != pagesInView else { return }
         pagesInView = shown
+        for (page, canvas) in canvases { canvas.surface.isSeen = shown.contains(page) }
         for page in shown where pagesWaitingInView[page] == nil && !isShownWhole(page) {
             pagesWaitingInView[page] = PageSteps.begin(.shownWaiting)
             #if DEBUG

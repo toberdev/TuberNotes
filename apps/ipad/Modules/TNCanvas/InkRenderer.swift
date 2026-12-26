@@ -182,6 +182,26 @@ final class InkRenderer: @unchecked Sendable {
         lock.withLock { frameOwed = true }
     }
 
+    /// Whether anybody sees what `view` shows. One nobody does rests while it
+    /// owes no frame, and is told so by `rests`: a page beside the one read
+    /// has nothing to ask the system for a frame for.
+    func setSeen(_ isSeen: Bool, in view: InkGlass) {
+        lock.withLock {
+            view.isSeen = isSeen
+            if isSeen { view.wake() }
+        }
+    }
+
+    /// Told as `view` goes to rest and as it is to be up again, in order and
+    /// under the lock, from whichever thread it is.
+    func onRest(of view: InkGlass, _ rests: @escaping @Sendable (Bool) -> Void) {
+        lock.withLock { view.rests = rests }
+    }
+
+    #if DEBUG
+    func isResting(_ view: InkGlass) -> Bool { lock.withLock { view.isResting } }
+    #endif
+
     /// The view's size, its pixels, and the page's place in it: `zoom`
     /// screen points per page point, the page's origin at `offset` screen
     /// points from the view's.
@@ -825,7 +845,10 @@ final class InkRenderer: @unchecked Sendable {
     func renderIfOwed(into drawable: any CAMetalDrawable, for view: InkGlass? = nil) -> Bool {
         let glass = view ?? self.glass
         return lock.withLock {
-            guard glass.frameOwed else { return false }
+            guard glass.frameOwed else {
+                glass.restIfUnseen()
+                return false
+            }
             let latest = Date(timeIntervalSinceNow: Self.courtesy)
             if glass.purpose == .audience {
                 // An audience sees the stroke a moment later, and the hand that
@@ -1432,7 +1455,12 @@ final class InkGlass: @unchecked Sendable {
     fileprivate var viewport = Viewport(sizePoints: SIMD2(1, 1), offset: .zero, zoom: 1, pad: 0)
     fileprivate var pixelSize = (width: 1, height: 1)
     fileprivate var targets: Targets?
-    fileprivate var frameOwed = true
+    fileprivate var frameOwed = true {
+        didSet { if frameOwed { wake() } }
+    }
+    fileprivate var isSeen = true
+    fileprivate private(set) var isResting = false
+    fileprivate var rests: (@Sendable (Bool) -> Void)?
     /// `targets` holds the page's ink as it is.
     fileprivate var layersValid = false {
         didSet { if !layersValid { fillsValid = false } }
@@ -1449,6 +1477,18 @@ final class InkGlass: @unchecked Sendable {
     fileprivate var groundPhase: SIMD2<Float> = .zero
 
     fileprivate init(_ purpose: Purpose) { self.purpose = purpose }
+
+    fileprivate func restIfUnseen() {
+        guard !isSeen, !isResting, let rests else { return }
+        isResting = true
+        rests(true)
+    }
+
+    fileprivate func wake() {
+        guard isResting else { return }
+        isResting = false
+        rests?(false)
+    }
 
     /// The page, with a board's marks where this view has them.
     fileprivate func places(_ page: PageUniform) -> PageUniform {

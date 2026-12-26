@@ -918,6 +918,8 @@ becomes the first release when one is cut.
 
 ### Fixed
 
+- The app quits less often by itself while several pages are loaded: the ones out
+  of sight no longer ask the system for frames, which it could trip over.
 - The tool wheel opens every time you squeeze or double-tap for it, also while
   the last one is still up. Before, a second squeeze showed nothing, and what
   was there took the Pencil's taps.
