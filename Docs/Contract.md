@@ -557,7 +557,13 @@ every mode shares. A tap on the width in hand, so a double tap on any,
 opens that width's size in a popover off it, and the size set there is
 that width's from then on, for every tool that shares the set: each
 tool the palette holds on the old size moves with it, so the width it
-was on is still the one held. The sets come as seeds: the fountain pen's
+was on is still the one held. Under a pen's or the highlighter's size is
+that width's **line**, solid, dashed or dotted, set by the same rule and
+shown on the width itself, so one of the three can be the dashed one and is
+a tap away. A dashed line is still one stroke of what the pen did, and only
+the drawing of it is cut into dashes (`crates/tubercore/src/dash.rs`): it is
+erased where it has ink, read as writing without its gaps, and closes an
+area for paint bucket as the line it is. The sets come as seeds: the fountain pen's
 three of the engine's for the pen, the highlighter's three, and the
 erasers' 30, 60 and 120 points across on the glass, a slider from 30
 to 120: nothing smaller than a fingertip, and nothing larger than an
@@ -1017,11 +1023,12 @@ has written*). A new kind bumps it in either regime (*Kinds are closed
 on disk*) (decided R2, F1, F2, F3; tests-hostless-01).
 
 **A golden corpus pins every version the format has written.**
-`Fixtures/Golden/v9/` holds what a build at schema 9 writes, as it
+`Fixtures/Golden/v10/` holds what a build at schema 10 writes, as it
 reaches the disk: one space and its assets, holding the notebooks the
 three flows make, one on blank paper
 with ink from the fountain, ball and brush pens and the highlighter at
-every width, a stroke the standard eraser cut, two fills, one with a hole
+every width, a stroke the standard eraser cut, a dashed line and a dotted one,
+two fills, one with a hole
 and one an eraser cut, one of the assistant's notes beside the ink,
 text in every style, links, bookmarks, side tabs, tags and tasks, one from a lecture PDF with
 highlights, a clipping and a photo, and one worksheet written on and
@@ -1051,8 +1058,8 @@ hidden, one locked and one seen through, with a table and a note on two, a ply
 that was deleted, and a page whose own ply was; My notes beside a page and
 beside a board; and two saved elements, one of them
 with everything an element can hold, and one deleted.
-`Fixtures/Golden/v2/` to `v8/` are kept as builds at those
-numbers wrote them, the input of the step to 9. What a build at 7 or 8 left is read
+`Fixtures/Golden/v2/` to `v9/` are kept as builds at those
+numbers wrote them, the input of the step to 10. What a build at 7, 8 or 9 left is read
 back by the same tests as what this one writes, page by page, since there is a
 real library behind it, and what is put in it afterwards leaves the rest as it
 was. The space is copied with its log, then
@@ -1110,7 +1117,7 @@ simple-tooling notes: the corpus sits outside `TNTests/`).
 `blank`, `lined`, `grid`, `dotted`, `image`, `pdf`, and nothing else; a
 board's grounds are `blank`, `dotted`, `grid`, and nothing else. A
 stroke's brush is the fountain, ball or brush pen, the highlighter or a
-fill, by its number, and nothing else. A kind
+fill, by its number, and its line solid, dashed or dotted, and nothing else. A kind
 name this build does not write is not an unknown to be carried,
 shown or written back: it is a file this build cannot read, refused at
 the scope of the file that holds it (*Refuse at the narrowest scope*). A
