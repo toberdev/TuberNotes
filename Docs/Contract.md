@@ -139,7 +139,7 @@ Each piece of state has one owner, and the owner holds the value.
 | The page appearance a tab draws in | `EditorViewModel`, per tab | in memory, resolved from the notebook's own, the pages' setting and the theme; the runtime is told it with the theme and keeps a copy for canvases built later, and the notebook is told it for the composites and thumbnails it renders |
 | Tool presets, paint bucket's color, the tape's and the last sticky note's, what the last shape and the last arrow looked like, the text style last typed with, the eraser's two options, the last-used tool, each eraser's size, the lasso's shape, and the bar's three widths: a set for the pen, one for the highlighter and one for the erasers | `ToolPalette` | `UserDefaults`, through `PreferenceDefaults`, as one record; never in the space; a set nobody has changed is not in the record and is read as its seed |
 | The palettes, their names and their colors, how the highlighter lays a color a person has set that for, and the colors on the toolbar | `ColorBook`, one for the app | `UserDefaults`, through `PreferenceDefaults`, as one record; never in the space; the palettes, or the toolbar's colors, that nobody has changed are not in the record and are read as their seed |
-| What the color menu shows: its palettes or its maker, the color being made, the color being carried, and what can be undone | `ColorMenu`, one for each window | in memory, and nothing of it is a color until it is added |
+| What the color menu shows: its palettes or its maker, the color being made, the color being carried, whether the toolbar's are being chosen and where the last one came off, and what can be undone | `ColorMenu`, one for each window | in memory, and nothing of it is a color until it is added |
 | Which palette is kept on the page, and where its box stands | `Workspace` | in memory, for every tab in the window, and none when the app opens |
 | How the library is shown: which arrangement of the screen (tabs, sidebar or inspector), grid or list, the sort, the setup the last new notebook was made with, and what a double tap on New makes | `HomeOptions`, one for the app | `UserDefaults`, through `PreferenceDefaults`, as one record; each arrangement is a view over the one browser and keeps none of the listing, the place, the search or the selection for itself |
 | What fingers do on the page besides moving it: a tap of two, a tap of three and a finger's double tap | `AppDesk`, one for the app | `UserDefaults`, through `PreferenceDefaults`, as one record; each editor is told and tells its runtime |
@@ -411,11 +411,15 @@ A color is on the toolbar because it was put there, and in a palette because
 it was put there, and the two are apart: taking it off the toolbar leaves the
 palettes as they were. A color in hand that is not on the toolbar shows at the
 end of it, after a line, and goes when another is taken; carrying it into the
-row keeps it. A palette holds a color once, and so does the toolbar. Every
-change is one write of the whole record, and the last can be undone until
-there is another. A color that would leave the toolbar with no palette
-holding it goes into one first, so nothing a person mixed is lost by
-rearranging.
+row keeps it. The toolbar's colors are chosen one at a time, in the color
+menu, where a tap puts one on or takes it off and the next goes where the last
+came off; nothing puts a whole palette there. A palette holds more than a
+toolbar does, and which few of it are wanted is the person's to say (the
+maintainer, 2026-12-26: "I probably only want certain colors on there"). A
+palette holds a color once, and so does the toolbar. Every change is one write
+of the whole record, and the last can be undone until there is another. A color
+that would leave the toolbar with no palette holding it goes into one first, so
+nothing a person mixed is lost by rearranging.
 
 The seed is one palette, Everyday, of twenty colors that have names, and four
 of them on the toolbar. A seed is read, never written: the first change to the
