@@ -420,11 +420,27 @@ package final class LibraryStore: Sendable {
     /// Every item in the trash, deleted for good: a notebook's patches and
     /// assets leave this device.
     package func emptyTrash() async throws(LibraryError) {
-        try await space.libraryEmptyTrash()
+        try await deleteFromTrash(nil)
+        try await finishDeleting()
     }
 
     package func deletePermanently(_ entry: TrashEntry) async throws(LibraryError) {
-        try await space.libraryDeletePermanently(entry)
+        try await deleteFromTrash([entry])
+        try await finishDeleting()
+    }
+
+    /// `entries`, or everything, gone from the trash for good, in one moment
+    /// however much it is. What the notebooks held is still on this device
+    /// until `finishDeleting`.
+    package func deleteFromTrash(_ entries: [TrashEntry]?) async throws(LibraryError) {
+        try await space.libraryDelete(entries.map { Set($0.map(\.id)) })
+    }
+
+    /// The patches and assets of every notebook deleted for good here gone too,
+    /// those of a time the app was closed before it was through among them.
+    /// A few at a time, with whatever else is asked of the library in between.
+    package func finishDeleting() async throws(LibraryError) {
+        while try await space.libraryDropDeleted() {}
     }
 
     /// A copy with its own identities, in the same folder as `name copy`.
@@ -913,37 +929,68 @@ extension SpaceStore {
         return try libraryItem(item.id)
     }
 
-    package func libraryEmptyTrash() throws(LibraryError) {
-        // Each purge reads the library afresh: one may move another's
-        // items, and every one of them goes.
-        while let item = try snapshot().trashed.first {
-            try purge(item, in: try snapshot())
-        }
-    }
-
-    package func libraryDeletePermanently(_ entry: TrashEntry) throws(LibraryError) {
+    /// The entries of `ids`, or all there are, die in the library, in one
+    /// patch. An item trashed on its own inside one stays in the trash, moved
+    /// to the root, where a dead folder cannot hide it. Everything in an entry
+    /// is marked, not the entry alone, so another iPad can tell what went with
+    /// a folder from what was put in it there meanwhile.
+    ///
+    /// The notebooks in them are written down first, for `libraryDropDeleted`.
+    package func libraryDelete(_ ids: Set<String>?) throws(LibraryError) {
         let snapshot = try snapshot()
-        try purge(try trashed(entry, in: snapshot), in: snapshot)
+        let going = snapshot.trashed.filter { ids?.contains($0.trashID) ?? true }
+        let entries = going.flatMap { snapshot.entry(of: $0.id) }
+        let kept = Set(going.flatMap { snapshot.trashedWithin($0.id) }.map(\.id)).subtracting(going.map(\.id))
+        try setDeleted(deleted.union(entries.compactMap(\.notebookID)))
+        let root = snapshot.root
+        try commitLibrary { sets in
+            for other in kept { sets.place(other, under: root) }
+            for inside in entries { sets.alive(inside.id, false) }
+        }
+        // One another window or iPad saw to first stops none of the rest.
+        if let missing = ids?.subtracting(going.map(\.trashID)).min() { throw .itemNotFound(missing) }
     }
 
-    /// The entry gone: each notebook in it leaves this device, scope and
-    /// assets, and the item dies in the library. An item trashed on its own
-    /// inside it stays in the trash, moved to the root, where a dead folder
-    /// cannot hide it. Everything in the entry is marked, not the entry
-    /// alone, so another iPad can tell what went with a folder from what was
-    /// put in it there meanwhile.
-    private func purge(_ item: Item, in snapshot: Snapshot) throws(LibraryError) {
-        let entry = snapshot.entry(of: item.id)
-        for inside in entry {
-            guard let notebook = inside.notebookID else { continue }
-            try libraryDrop(notebook)
+    private static let deletedKey = "library/deleted"
+
+    /// The notebooks deleted for good here that are still on this device, or
+    /// were about to be when the app was closed.
+    var deleted: Set<NotebookID> {
+        let ids = localValue(Self.deletedKey).flatMap { try? JSONDecoder().decode([UUID].self, from: $0) } ?? []
+        return Set(ids.map(NotebookID.init(raw:)))
+    }
+
+    private func setDeleted(_ notebooks: Set<NotebookID>) throws(LibraryError) {
+        do {
+            let ids = notebooks.map(\.raw).sorted { $0.uuidString < $1.uuidString }
+            try setLocalValue(ids.isEmpty ? nil : JSONEncoder().encode(ids), for: Self.deletedKey)
+        } catch let fault as FormatFault {
+            throw .format(fault)
+        } catch {
+            throw .format(.invalidWrite("what was deleted: \(error)"))
         }
-        let root = snapshot.root
-        let kept = snapshot.trashedWithin(item.id)
-        try commitLibrary { sets in
-            for other in kept { sets.place(other.id, under: root) }
-            for inside in entry { sets.alive(inside.id, false) }
+    }
+
+    /// How many go in one turn of this actor.
+    private static let deletedAtOnce = 20
+
+    /// Some of `deleted` gone from this device, scopes and assets, and whether
+    /// there are more. One an entry in the library still names is left whole:
+    /// it was never deleted, or another iPad brought it back.
+    package func libraryDropDeleted() throws(LibraryError) -> Bool {
+        let deleted = deleted
+        guard !deleted.isEmpty else { return false }
+        let kept = Set(try libraryDocuments().filter { $0.state == .kept }.map(\.id))
+        let some = deleted.subtracting(kept).sorted { $0.raw.uuidString < $1.raw.uuidString }.prefix(Self.deletedAtOnce)
+        do { try dropPatches(of: Array(some)) } catch { throw .format(error) }
+        for notebook in some {
+            // A file that would not go is tried no more: nothing names it.
+            do { try dropBeside(notebook) } catch { TNLog.event(.library, "files of \(notebook), deleted, are still here: \(error)") }
+            try? FileManager.default.removeItem(at: assetsDirectory(of: notebook))
         }
+        let left = deleted.subtracting(kept).subtracting(some)
+        try setDeleted(left)
+        return !left.isEmpty
     }
 
     /// A notebook gone from this device: its scope, and its assets with the

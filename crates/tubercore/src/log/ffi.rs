@@ -693,13 +693,15 @@ pub unsafe extern "C" fn tn_space_last_save(space: *const Space, scope: *const u
     }
 }
 
-/// Every patch in `scope`, and all they won, gone from this space.
+/// Every patch in each of `count` scopes, their identities end to end, and
+/// all they won, gone from this space in one transaction.
 ///
 /// # Safety
-/// The pointers are live.
+/// The pointers are live, and `scopes` has sixteen bytes for each.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn tn_space_drop(space: *mut Space, scope: *const u8) -> LogFault {
-    match unsafe { space_mut(space) }.drop_scope(unsafe { id_at(scope) }) {
+pub unsafe extern "C" fn tn_space_drop(space: *mut Space, scopes: *const u8, count: usize) -> LogFault {
+    let scopes: Vec<Id> = (0..count).map(|n| unsafe { id_at(scopes.add(n * 16)) }).collect();
+    match unsafe { space_mut(space) }.drop_scopes(&scopes) {
         Ok(()) => LogFault::None,
         Err(error) => error,
     }

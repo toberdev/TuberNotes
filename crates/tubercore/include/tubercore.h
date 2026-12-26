@@ -366,7 +366,8 @@ TNBytes tn_space_tree(const TNSpace *space, const uint8_t *root, bool dead, uint
 TNBytes tn_space_placed_below(const TNSpace *space, const uint8_t *root, const char *kind, LogFault *fault);
 TNBytes tn_space_living(const TNSpace *space, const uint8_t *objects, size_t count, const char *field, LogFault *fault);
 uint64_t tn_space_last_save(const TNSpace *space, const uint8_t *scope, uint64_t *mark, LogFault *fault);
-LogFault tn_space_drop(TNSpace *space, const uint8_t *scope);
+// Several scopes at once, their identities end to end.
+LogFault tn_space_drop(TNSpace *space, const uint8_t *scopes, size_t count);
 TNBytes tn_space_field(const TNSpace *space, const uint8_t *object, const char *field, bool *found, LogFault *fault);
 TNBytes tn_space_local(const TNSpace *space, const char *key, bool *found, LogFault *fault);
 LogFault tn_space_set_local(TNSpace *space, const char *key, const uint8_t *value, size_t count);

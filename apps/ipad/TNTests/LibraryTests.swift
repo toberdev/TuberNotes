@@ -507,6 +507,44 @@ struct LibraryTests {
         #expect(try await library.store.listTree(under: "").map(\.name) == ["Archive"])
     }
 
+    @Test("A big trash empties at once, and its notebooks go after, by the next app too; what was trashed on its own inside one that goes stays")
+    func bigTrash() async throws {
+        let (scratch, library) = try makeLibrary("lib-big-trash")
+        defer { withExtendedLifetime(scratch) {} }
+        let store = library.store
+        _ = try await store.createFolder(named: "Import", in: "")
+        var inside: [NotebookID] = []
+        for n in 0..<90 { inside.append(try #require(try await store.createNotebook(named: "\(n)", in: "Import").notebookID)) }
+        let own = try await store.createNotebook(named: "Own", in: "Import")
+        _ = try await library.trash(at: own.relativePath)
+        let folder = try await library.trash(at: "Import")
+
+        try await store.deleteFromTrash([folder])
+        #expect(try await store.listTrash().map(\.name) == ["Own"], "out of the trash before anything it held has gone")
+        #expect(try await store.space.patches(of: inside[0]) > 0)
+        await #expect(throws: LibraryError.self, "it is there no more") { try await store.deleteFromTrash([folder]) }
+
+        // The app was closed there: the next one goes on with it.
+        let next = try LibraryStore(base: scratch.root)
+        #expect(try await next.space.libraryDropDeleted(), "there are more than go in one turn")
+        // Not taken for what another iPad deleted and this one had changed.
+        for id in await next.space.deleted { try await next.space.libraryKeep(id) }
+        try await next.finishDeleting()
+        for id in inside { #expect(try await next.space.patches(of: id) == 0) }
+        #expect(await next.space.deleted.isEmpty)
+        #expect(try await next.listTrash().map(\.name) == ["Own"])
+        #expect(try await next.space.patches(of: try #require(own.notebookID)) > 0)
+
+        // Everything, one inside another.
+        _ = try await next.createFolder(named: "Outer", in: "")
+        let deep = try await next.createNotebook(named: "Deep", in: "Outer")
+        _ = try await next.trash(at: deep.relativePath)
+        _ = try await next.trash(at: "Outer")
+        try await next.emptyTrash()
+        #expect(try await next.listTrash().isEmpty)
+        #expect(try await next.space.patches(of: try #require(deep.notebookID)) == 0)
+    }
+
     @Test("A star round-trips, and the listing mixes kinds across parents")
     func favorites() async throws {
         let (scratch, library) = try makeLibrary("lib-favorites")

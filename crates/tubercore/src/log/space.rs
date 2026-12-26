@@ -447,7 +447,7 @@ impl Space {
         }
         let writer = self.key.id();
         let tx = self.db.transaction()?;
-        drop_from(&tx, old)?;
+        drop_from(&tx, &[old])?;
         tx.execute("UPDATE meta SET value = ?1 WHERE key = 'root'", [root.to_vec()])?;
         if !sets.is_empty() {
             commit(&tx, writer, root, sets, time_ms)?;
@@ -705,13 +705,16 @@ impl Space {
         Ok(time.map(|time| (time as u64, (time as u64) << 20 | times as u64 & 0xF_FFFF)))
     }
 
-    /// Every patch in `scope` and all they won, gone from this space: a
-    /// notebook deleted for good. Its objects are the scope's own, so
-    /// nothing outside it is touched. Another device that still holds the
+    /// Every patch in each of `scopes` and all they won, gone from this space:
+    /// notebooks deleted for good. Their objects are the scope's own, so
+    /// nothing outside them is touched. Another device that still holds the
     /// scope keeps it (Docs/Format.md, *Remove permanently*).
-    pub fn drop_scope(&mut self, scope: Id) -> Result<(), LogFault> {
+    ///
+    /// Several go in one transaction and one reading of the merge: it is kept
+    /// by object, so finding what a scope won reads all of it.
+    pub fn drop_scopes(&mut self, scopes: &[Id]) -> Result<(), LogFault> {
         let tx = self.db.transaction()?;
-        drop_from(&tx, scope)?;
+        drop_from(&tx, scopes)?;
         tx.commit()?;
         Ok(())
     }
@@ -805,14 +808,13 @@ fn commit(db: &Connection, writer: Id, scope: Id, sets: Vec<Set>, time_ms: u64) 
     Ok(number as u64)
 }
 
-fn drop_from(db: &Connection, scope: Id) -> Result<(), LogFault> {
-    for sql in [
-        "DELETE FROM fields WHERE scope = ?1",
-        "DELETE FROM objects WHERE scope = ?1",
-        "DELETE FROM packs WHERE scope = ?1",
-        "DELETE FROM patches WHERE scope = ?1",
-    ] {
-        db.execute(sql, [scope.to_vec()])?;
+fn drop_from(db: &Connection, scopes: &[Id]) -> Result<(), LogFault> {
+    // As many as one statement takes, and far more than are ever asked for.
+    for some in scopes.chunks(1000) {
+        let marks = vec!["?"; some.len()].join(",");
+        for table in ["fields", "objects", "packs", "patches"] {
+            db.execute(&format!("DELETE FROM {table} WHERE scope IN ({marks})"), rusqlite::params_from_iter(some.iter().map(|scope| scope.to_vec())))?;
+        }
     }
     Ok(())
 }
@@ -1531,12 +1533,33 @@ mod tests {
             space.commit(scope, vec![Set::kind(scope, "notebook"), Set::new(scope, "title", Some(vec![1]))], 7).unwrap();
         }
         assert_eq!(space.modified(dropped).unwrap(), Some(7));
-        space.drop_scope(dropped).unwrap();
+        space.drop_scopes(&[dropped]).unwrap();
         assert!(space.tree(dropped, true).unwrap().is_empty());
         assert!(space.version(dropped).unwrap().is_empty());
         assert_eq!(space.modified(dropped).unwrap(), None);
         assert_eq!(space.tree(kept, false).unwrap().len(), 1);
         let before = space.merged();
+        space.rebuild().unwrap();
+        assert_eq!(space.merged(), before);
+    }
+
+    #[test]
+    fn several_dropped_at_once_leave_nothing_and_touch_no_other() {
+        let mut space = space();
+        let scopes: Vec<Id> = (0..1203).map(|_| mint()).collect();
+        for (n, scope) in scopes.iter().enumerate() {
+            space.commit(*scope, vec![Set::kind(*scope, "notebook"), Set::new(*scope, "title", Some(vec![n as u8]))], 7).unwrap();
+        }
+        space.drop_scopes(&[]).unwrap();
+        let (kept, dropped) = (scopes[600], [&scopes[..600], &scopes[601..]].concat());
+        space.drop_scopes(&dropped).unwrap();
+        for scope in dropped {
+            assert!(space.tree(scope, true).unwrap().is_empty());
+            assert!(space.version(scope).unwrap().is_empty());
+        }
+        assert_eq!(space.tree(kept, false).unwrap()[0].field("title"), Some(&[600u16 as u8][..]));
+        let before = space.merged();
+        assert_eq!(before.len(), 3);
         space.rebuild().unwrap();
         assert_eq!(space.merged(), before);
     }

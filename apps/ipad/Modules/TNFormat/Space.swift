@@ -178,10 +178,13 @@ package final class Space {
         return millis == 0 ? nil : LastSave(time: Date(timeIntervalSince1970: Double(millis) / 1000), mark: mark)
     }
 
-    /// Every patch in `scope` and all they won, gone from this space: a
-    /// notebook deleted for good.
-    package func drop(scope: UUID) throws(SpaceFault) {
-        let fault = Self.with(scope) { tn_space_drop(handle, $0) }
+    /// Every patch in each of `scopes` and all they won, gone from this space
+    /// at once: notebooks deleted for good. One costs as long as several, since
+    /// each time all the space holds is looked through.
+    package func drop(scopes: [UUID]) throws(SpaceFault) {
+        guard !scopes.isEmpty else { return }
+        let ids = scopes.reduce(into: [UInt8]()) { ids, id in withUnsafeBytes(of: id.uuid) { ids += $0 } }
+        let fault = tn_space_drop(handle, ids, scopes.count)
         guard fault == LogFaultNone else { throw SpaceFault(fault) }
     }
 

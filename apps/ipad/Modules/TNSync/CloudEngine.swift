@@ -799,6 +799,9 @@ package actor CloudEngine {
     /// stars and trash join what is here, and one deleted here since comes
     /// back. Answers that iPad's own settings, for the app to take.
     package func restore(_ device: UUID) async throws -> (report: CloudReport, ownSettings: [String: Data]) {
+        // What was deleted here and comes back is not to be taken for what is
+        // still to go.
+        while try await store.libraryDropDeleted() {}
         try await DeviceMark.claim(store, secrets)
         await refreshWriter()
         let folder = Folder(storage: storage, key: try await openFolder())
@@ -824,6 +827,9 @@ package actor CloudEngine {
 
     /// Brings back one document deleted for good, while the folder has it.
     package func restore(deleted document: NotebookID) async throws -> CloudReport {
+        // What was deleted here and comes back is not to be taken for what is
+        // still to go.
+        while try await store.libraryDropDeleted() {}
         try await DeviceMark.claim(store, secrets)
         await refreshWriter()
         let folder = Folder(storage: storage, key: try await openFolder())

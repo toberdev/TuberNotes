@@ -141,7 +141,10 @@ extension Workspace {
         Task {
             guard await mayDelete(entries) else { return }
             browser.endSelecting()
-            changeLibrary { [browser] in await browser.deletePermanently(entries) }
+            changeLibrary { [browser, app] in
+                await browser.deletePermanently(entries)
+                app.finishDeleting()
+            }
         }
     }
 
@@ -149,7 +152,10 @@ extension Workspace {
         Task {
             guard await mayDelete(browser.trash) else { return }
             browser.endSelecting()
-            changeLibrary { [browser] in await browser.emptyTrash() }
+            changeLibrary { [browser, app] in
+                await browser.emptyTrash()
+                app.finishDeleting()
+            }
         }
     }
 

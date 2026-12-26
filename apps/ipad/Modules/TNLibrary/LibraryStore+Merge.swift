@@ -110,6 +110,8 @@ extension SpaceStore {
     /// changes no one has seen: it goes back to the trash it was deleted
     /// from, so the changes are there to recover.
     package func libraryKeep(_ document: NotebookID) throws(LibraryError) {
+        // Deleted here, and only not gone yet.
+        guard !deleted.contains(document) else { return }
         let snapshot = try snapshot(includingDead: true)
         let root = snapshot.root
         let entries = snapshot.items.values.filter { $0.notebookID == document }

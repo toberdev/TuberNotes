@@ -712,6 +712,7 @@ final class AppDesk {
             library.covers.keepsWhatItDraws = true
         }
         readingAhead.start()
+        Task { [weak self] in if await self?.whenReady() == true { self?.finishDeleting() } }
         recordings.say = { [weak self] in self?.say($0) }
         // The renderer caches declare "on memory pressure from the app" as an
         // evictor; this is the one place that keeps the promise.
@@ -771,6 +772,17 @@ final class AppDesk {
     }
 
     // MARK: The library
+
+    /// What was deleted for good leaves this iPad, after it left the trash: a
+    /// big import takes seconds. What a closed app left of it goes as the next
+    /// one opens.
+    func finishDeleting() {
+        Task(priority: .utility) { [library] in
+            let lease = Lease("TuberNotes trash")
+            do { try await library.store.finishDeleting() } catch { TNLog.event(.library, "what was deleted is still here: \(error)") }
+            lease.end()
+        }
+    }
 
     /// Fonts came or went: every picture with words in it may be of another
     /// font now.

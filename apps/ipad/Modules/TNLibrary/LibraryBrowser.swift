@@ -561,11 +561,14 @@ package final class LibraryBrowser {
         return items
     }
 
+    /// Out of the trash at once, all of them. What they held goes after, by
+    /// `LibraryStore.finishDeleting`, which is for whoever asked.
     package func deletePermanently(_ entries: [TrashEntry]) async {
-        await each(entries) { entry throws(LibraryError) in try await library.store.deletePermanently(entry) }
+        await perform { try await library.store.deleteFromTrash(entries) }
     }
 
+    /// The same for all there is.
     package func emptyTrash() async {
-        await perform { try await library.store.emptyTrash() }
+        await perform { try await library.store.deleteFromTrash(nil) }
     }
 }

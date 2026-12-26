@@ -759,7 +759,17 @@ package actor SpaceStore {
     /// The notebook's patches, all they won, its assets, its view and the
     /// words read off its pages, gone from this device.
     package func dropNotebook(_ notebook: NotebookID) throws(FormatFault) {
-        do { try space.drop(scope: notebook.raw) } catch { throw .space(error) }
+        try dropPatches(of: [notebook])
+        try dropBeside(notebook)
+    }
+
+    /// The patches of several, which is what takes long: as long for one.
+    package func dropPatches(of notebooks: [NotebookID]) throws(FormatFault) {
+        do { try space.drop(scopes: notebooks.map(\.raw)) } catch { throw .space(error) }
+    }
+
+    /// What is kept of it beside its patches.
+    package func dropBeside(_ notebook: NotebookID) throws(FormatFault) {
         try? space.setLocal(Self.viewKey(notebook), Data())
         if isReading(notebook) { try? setReading(false, notebook) }
         try? setLocalValue(nil, for: AskKey.pages(notebook))
