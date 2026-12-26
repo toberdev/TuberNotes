@@ -3658,8 +3658,8 @@ whichever is less, and no larger than a page's composite, and is made again
 only when its layer changes. A drag moves the pictures themselves. A photo
 or a link is put in the middle of the screen, at a size that suits the zoom
 it is put there at. A layer's middle stays on the board. A board holds
-everything a page does but the assistant's notes, which are about a page it
-was shown. What is typed is typed on a page and brought: until the text editor
+everything a page does. What is typed is typed on a page and brought, or put
+there by the assistant: until the text editor
 does boards nothing is typed there, on a sticky note, a shape or a table either, and
 the words that are there are moved, sized, colored, copied and found as on a
 page.
@@ -5132,7 +5132,8 @@ selection is what the question is about, so it is what goes with it, and
 the rest of the page only if the answer looks. Ask is there for whatever
 the region is around, ink, a picture, typed text or a PDF page's print,
 and for nothing the lasso takes at all, because the region is what is
-asked about; a board's toolbar has none. There is one lasso, and no second
+asked about. On a board the region is widened within the board's own edges.
+There is one lasso, and no second
 one that only asks (the maintainer, 2026-12-22: "we can use the normal
 lasso tool and ask").
 
@@ -5146,6 +5147,22 @@ strictest of its model families' own, so every model offered reads it as
 it is. An open text box commits
 first, as it does before an export (*An export or an insert commits an
 open text box first*).
+
+**A board goes as what is on it.** A board has no edges to draw to, so its
+picture is everything on it and 24 points round that, on its ground, sized as
+a page's is and at no more than four pixels a point. It is numbered, sent
+again and left out by the rules a page's is. When all of it comes to less than
+a pixel a point, writing in it can't be read, so the part on the screen goes
+beside it as a picture of its own, where that shows it larger, and again only
+when the board or that part has changed. A board with nothing on it has no
+picture, and the model is told it is empty. Any picture can be looked into:
+`look_closer` draws a box of one again as large as a selection goes, from the
+page or board as it is now, and reaches no further than looking at a page
+does. The tools read, search and list whiteboards as they do notebooks, open
+or closed, and say board where they would say page. A note goes beside its
+anchor on whichever side is clear, since there is no edge to keep in from, and
+text goes under everything on the board. The assistant adds no board (the
+maintainer, 2026-12-26: "there should be ai in whiteboard too").
 
 **The conversation costs no ink.** Nothing in `TNAssistant` runs per
 Pencil sample or is observed by the canvas. A provider's stream is read
