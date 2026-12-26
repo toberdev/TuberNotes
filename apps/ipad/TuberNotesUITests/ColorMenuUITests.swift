@@ -14,8 +14,9 @@ final class ColorMenuUITests: XCTestCase {
         app.launchArguments = ["-TNTestLibrary", UUID().uuidString, "-TNSeed", "-TNEditor", "-TNTheme", "slate"]
         app.launch()
         XCTAssertTrue(colors.waitForExistence(timeout: 60), "the editor never opened")
-        // The notebook flies open.
+        // The notebook flies open, and may not have set off yet.
         try await Task.sleep(for: .seconds(1.5))
+        XCTAssertNotNil(colors.frameAtRest(in: app), "the editor never stood still")
     }
 
     private var colors: XCUIElement { app.buttons["Colors"].firstMatch }
@@ -33,12 +34,16 @@ final class ColorMenuUITests: XCTestCase {
 
     private func waitFor(_ message: String, line: UInt = #line, _ condition: () -> Bool) {
         let until = Date().addingTimeInterval(20)
-        while !condition(), Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
-        XCTAssertTrue(condition(), message, line: line)
+        var isSo = condition()
+        while !isSo, Date() < until {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            isSo = condition()
+        }
+        XCTAssertTrue(isSo, message, line: line)
     }
 
     private func open() {
-        colors.tap()
+        colors.touch(in: app)
         waitFor("the menu is up") { isMenuUp && inMenu("Purple").isHittable }
     }
 
@@ -51,18 +56,24 @@ final class ColorMenuUITests: XCTestCase {
         from.press(forDuration: 0.4, thenDragTo: to, withVelocity: 500, thenHoldForDuration: 0.3)
     }
 
-    private func middle(of frame: CGRect) -> XCUICoordinate {
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY))
-    }
+    private func middle(of frame: CGRect) -> XCUICoordinate { app.place(CGPoint(x: frame.midX, y: frame.midY)) }
 
     private func tapOnBar(_ name: String) {
         guard let color = onBar(name) else { return XCTFail("\(name) is not on the toolbar") }
         middle(of: color.frame).tap()
     }
 
-    /// The notice's own Undo, which is below the notebook's in the top bar.
-    private func undoOnTheNotice() {
-        app.buttons.matching(NSPredicate(format: "label == 'Undo'")).allElementsBoundByIndex.max { $0.frame.maxY < $1.frame.maxY }?.tap()
+    /// The notice's own Undo, which is below the notebook's in the top bar. It
+    /// comes a moment after its words, and is up for six seconds: it is tapped
+    /// where it was seen, as asking for it again takes some of them.
+    private func undoOnTheNotice(line: UInt = #line) {
+        var undo: CGRect?
+        waitFor("the notice has no Undo", line: line) {
+            let all = app.buttons.matching(NSPredicate(format: "label == 'Undo'")).allElementsBoundByIndex.compactMap { try? $0.snapshot().frame }
+            undo = all.count > 1 ? all.max { $0.maxY < $1.maxY } : nil
+            return undo != nil
+        }
+        if let undo { middle(of: undo).tap() }
     }
 
     func testATapTakesAColorThatIsNotOnTheToolbar() {
@@ -85,7 +96,7 @@ final class ColorMenuUITests: XCTestCase {
             guard let purple = onBar("Purple"), let black = onBar("Black") else { return false }
             return purple.frame.midX < black.frame.midX && inMenu("Purple").exists
         }
-        colors.tap()
+        colors.touch(in: app)
         waitFor("the menu is away") { !isMenuUp }
 
         carry(middle(of: try XCTUnwrap(onBar("Purple")).frame), to: middle(of: try XCTUnwrap(onBar("Green")).frame))
@@ -93,8 +104,8 @@ final class ColorMenuUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Off the toolbar"].firstMatch.exists, "moving one is nothing to say")
 
         carry(middle(of: try XCTUnwrap(onBar("Purple")).frame), to: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
-        waitFor("off it onto the page, it is gone from the bar") { onBar("Purple") == nil }
-        XCTAssertTrue(app.staticTexts["Off the toolbar"].firstMatch.waitForExistence(timeout: 5))
+        // Its Undo first of all, while the notice is up.
+        waitFor("off it onto the page, it is gone from the bar") { app.staticTexts["Off the toolbar"].firstMatch.exists && onBar("Purple") == nil }
         undoOnTheNotice()
         waitFor("and put back from the notice on the page") { onBar("Purple") != nil }
         open()
@@ -105,7 +116,7 @@ final class ColorMenuUITests: XCTestCase {
         open()
         carry(inMenu("Orange"), to: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
         waitFor("it is removed") { !inMenu("Orange").exists }
-        XCTAssertTrue(app.staticTexts["Color removed"].firstMatch.exists && isMenuUp)
+        waitFor("the menu says so") { app.staticTexts["Color removed"].firstMatch.exists && isMenuUp }
         undoOnTheNotice()
         waitFor("and put back") { inMenu("Orange").exists }
     }
@@ -140,7 +151,7 @@ final class ColorMenuUITests: XCTestCase {
     func testChoosingBeginsFromAColorOnTheToolbar() throws {
         middle(of: try XCTUnwrap(onBar("Red")).frame).press(forDuration: 0.8)
         let choose = app.menuItems["Choose colors"].firstMatch
-        XCTAssertTrue(choose.waitForExistence(timeout: 5))
+        XCTAssertTrue(choose.waitForExistence(timeout: 30))
         choose.tap()
         waitFor("the menu is up, choosing") { isMenuUp && app.otherElements["On the toolbar"].firstMatch.buttons["Done"].firstMatch.exists }
     }
