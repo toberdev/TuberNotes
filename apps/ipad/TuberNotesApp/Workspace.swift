@@ -1058,6 +1058,9 @@ final class Workspace: Identifiable {
             : "\(notebooks(made.made)) imported into \(folder)."]
         if made.alreadyIn > 0, !made.wasStopped { lines.append("\(notebooks(made.alreadyIn)) \(made.alreadyIn == 1 ? "was" : "were") already there.") }
         if made.linedUp > 0 { lines.append("\(made.linedUp == 1 ? "1 board is" : "\(made.linedUp.formatted()) boards are") lined up as in GoodNotes now.") }
+        if made.recordings > 0 {
+            lines.append("\(made.recordings == 1 ? "1 recording was" : "\(made.recordings.formatted()) recordings were") added to notebooks already there.")
+        }
         if !made.refused.isEmpty { lines.append("Couldn't import \(names(made.refused.map(\.name))).") }
         if !made.findings.differing.isEmpty { lines.append("\(notebooks(made.findings.differing.count)) came in differently.") }
         return lines.joined(separator: " ")

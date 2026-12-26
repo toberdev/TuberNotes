@@ -23,6 +23,9 @@ package struct GoodNotesBackupImport: Sendable {
     /// they had in GoodNotes, which an import before boards kept their grid
     /// did not do.
     package var linedUp = 0
+    /// How many recordings those were given, which an import before
+    /// recordings came in left out.
+    package var recordings = 0
     /// The notebooks that did not come in, by name, and why.
     package var refused: [(name: String, error: LibraryError)] = []
     /// The notebooks that aren't just what GoodNotes had, of all that were
@@ -35,8 +38,11 @@ package struct GoodNotesBackupImport: Sendable {
 
 /// What an import does to the library besides putting notebooks in it.
 struct GoodNotesBackupHelp: Sendable {
-    /// The notebooks an import has looked at before.
+    /// The notebooks an import has looked at before, for all that comes in
+    /// now.
     let looked: Set<NotebookID>
+    /// Those one looked at for less, and of which nothing is to be said.
+    let unlisted: Set<NotebookID>
     /// Puts grounds behind the boards of a whiteboard, and says whether it
     /// could.
     let setGrounds: @MainActor @Sendable (_ grounds: [BoardID: BoardGround], _ whiteboard: NotebookID) async -> Bool
@@ -50,14 +56,16 @@ extension Library {
     /// refused stops none of the others. The folder is the backup's own, so
     /// the same backup again goes on where the last import of it stopped: a
     /// notebook already there by its name is left as it is, but for a
-    /// whiteboard from before boards kept their grid, which gets it. One no
-    /// import has looked at yet is looked at, so that what came in differently
-    /// is on the list of that.
+    /// whiteboard from before boards kept their grid, which gets it, and a
+    /// notebook from before recordings came in, which gets those. One no
+    /// import has looked at since then is looked at, so that what came in
+    /// differently is on the list of that.
     package func importGoodNotesBackup(
         _ backup: GoodNotesBackup, named name: String, in folder: String,
         progress: @escaping @MainActor (GoodNotesBackupProgress) -> Void
     ) async throws(LibraryError) -> GoodNotesBackupImport {
-        let help = GoodNotesBackupHelp(looked: await importDifferences.looked()) { [weak self] in await self?.setGrounds($0, of: $1) ?? false }
+        let looked = await importDifferences.looked()
+        let help = GoodNotesBackupHelp(looked: looked.whole, unlisted: looked.unlisted) { [weak self] in await self?.setGrounds($0, of: $1) ?? false }
         let made = try await Self.make(backup, named: name, in: folder, store: store, richText: richText, help: help, progress: progress)
         await importDifferences.take(made.findings)
         return made
@@ -127,9 +135,10 @@ extension Library {
     }
 
     /// What an import made of `notebook` some time ago, set beside the file
-    /// it came from: a whiteboard gets its grounds, and what came in
-    /// differently is found. Nothing on a page is changed, and a file that
-    /// does not read now says nothing about what is here.
+    /// it came from: a whiteboard gets its grounds, either gets the recordings
+    /// it hasn't had, and what came in differently is found. Nothing on a page
+    /// is changed, so what was drawn while recording doesn't say so, and a file
+    /// that does not read now says nothing about what is here.
     private nonisolated static func look(
         at item: LibraryItem, from notebook: GoodNotesBackup.Notebook, of backup: GoodNotesBackup, store: LibraryStore,
         richText: @escaping RichTextReader, help: GoodNotesBackupHelp, result: inout GoodNotesBackupImport
@@ -146,14 +155,22 @@ extension Library {
             differences.add(page.differences, on: isAsLong ? index.pages[number].id : nil)
             boards.lineUp(with: page, at: isAsLong ? number : nil)
         }
-        differences.add([.recordings: file.recordings], on: nil)
+        // One that can't be written, for want of room, is for the next time.
+        let recordings: (kept: Int, lost: Int)
+        do { recordings = try await keepRecordings(of: file, in: id, store: store) } catch {
+            result.refused.append((item.name, .format(error)))
+            return
+        }
+        result.recordings += recordings.kept
+        guard !Task.isCancelled else { return }
+        differences.add([.recordings: recordings.lost], on: nil)
         var unaligned = boards.unlined
         if !boards.grounds.isEmpty {
             if await help.setGrounds(boards.grounds, id) { result.linedUp += boards.grounds.count } else { unaligned += boards.grounds.keys }
         }
         differences.add([.unaligned: unaligned.count], on: index.pageIDs.first { unaligned.contains(BoardID(page: $0)) })
         result.findings.looked.append(id)
-        if !differences.isEmpty { result.findings.differing.append(.init(id: id, differences: differences)) }
+        if !differences.isEmpty, !help.unlisted.contains(id) { result.findings.differing.append(.init(id: id, differences: differences)) }
     }
 
     /// The path of the folder `names` are, made with any above it that are

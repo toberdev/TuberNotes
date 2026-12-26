@@ -247,6 +247,54 @@ struct GoodNotesBackupTests {
         #expect(try await next.importGoodNotesBackup(backup, named: "Backup", in: "") { _ in }.findings == ImportFindings())
     }
 
+    @Test("The same backup again brings the recordings an import before them left out, once, and not one that was deleted")
+    func bringsRecordings() async throws {
+        let (scratch, library) = try makeLibrary()
+        defer { withExtendedLifetime(scratch) {} }
+        let space = library.store.space
+        func lecture(_ starts: [Double]) -> Data {
+            var fixture = GoodNotesFixture(pages: [.init(order: "a", elements: [
+                GoodNotesFixture.stroke(id: "S", from: (110, 110), [(control: (220.0, 110.0), end: (330.0, 110.0))], depth: 1, dashes: [10, 14]),
+            ])])
+            fixture.attachments = ["one": GoodNotesFixture.audio(1), "two": GoodNotesFixture.audio(2)]
+            fixture.extraEvents = Swift.zip(starts, ["one", "two"]).map { GoodNotesFixture.recording(attachment: $1, began: $0, drawn: [("S", 3)]) }
+            return fixture.data
+        }
+        func backup(_ starts: [Double]) throws -> GoodNotesBackup {
+            try GoodNotesBackup(ByteSource(zip([("Listed.goodnotes", lecture(starts)), ("Off.goodnotes", lecture(starts)), ("Plain.goodnotes", notebook)])))
+        }
+        // As a build that left them out had it, and its list.
+        _ = try await library.importGoodNotesBackup(backup([]), named: "Backup", in: "") { _ in }
+        let items = try await library.store.list(folder: "Backup")
+        let ids = try ["Listed", "Off", "Plain"].map { name in try #require(items.first { $0.name == name }?.notebookID) }
+        await library.importDifferences.remove(notebook: ids[1])
+        let list = try #require(await space.localValue(ImportDifferences.key))
+        var kept = try #require(try JSONSerialization.jsonObject(with: list) as? [String: Any])
+        #expect(kept.removeValue(forKey: "heard") != nil)
+        try await space.setLocalValue(JSONSerialization.data(withJSONObject: kept), for: ImportDifferences.key)
+
+        let next = Library(store: try LibraryStore(base: scratch.root)), now = next.store.space
+        let again = try await next.importGoodNotesBackup(backup([1_789_000_000_000, 1_789_000_900_000]), named: "Backup", in: "") { _ in }
+        #expect(again.made == 0 && again.recordings == 4 && again.findings.looked.count == 3 && again.refused.isEmpty)
+        for id in ids.prefix(2) {
+            let held = try await now.recordings(of: id)
+            #expect(held.recordings.map(\.stretches[0].start) == [1_789_000_000_000, 1_789_000_900_000] && held.faults.isEmpty)
+            #expect(try await now.readAsset(held.recordings[1].audio, of: id) == GoodNotesFixture.audio(2))
+        }
+        #expect(try await now.recordings(of: ids[2]).recordings.isEmpty)
+        #expect(next.importDifferences.listed.map(\.id) == [ids[0]], "what was taken off stays off")
+        #expect(next.importDifferences.listed.first?.notebook.differences.map(\.kind) == [.dashes])
+        #expect(try await next.importGoodNotesBackup(backup([1_789_000_000_000, 1_789_000_900_000]), named: "Backup", in: "") { _ in }.findings == ImportFindings())
+
+        // One deleted since, and the list lost.
+        let gone = try await now.recordings(of: ids[0]).recordings[0].id
+        try await now.delete(gone, in: ids[0])
+        try await now.setLocalValue(nil, for: ImportDifferences.key)
+        let last = Library(store: try LibraryStore(base: scratch.root))
+        #expect(try await last.importGoodNotesBackup(backup([1_789_000_000_000, 1_789_000_900_000]), named: "Backup", in: "") { _ in }.recordings == 0)
+        #expect(try await last.store.space.recordings(of: ids[0]).recordings.count == 1)
+    }
+
     @Test("Stopped, it keeps what is in")
     func stopped() async throws {
         let (scratch, library) = try makeLibrary()

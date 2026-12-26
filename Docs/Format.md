@@ -300,8 +300,9 @@ middle of the screen and the zoom: `{"board": ..., "cameras": {<BoardID>:
 Under `import/differences` is what imports brought in differently and what they
 refused, until the person takes it off: `{"notebooks": [{"id": <NotebookID>,
 "differences": [{"kind": "dashes", "count": 2, "page": <PageID>}]}], "refusals":
-[{"id", "name", "folder", "reason"}], "looked": [<NotebookID>]}`, where `looked`
-has every notebook an import has compared. One that does not read is as none.
+[{"id", "name", "folder", "reason"}], "looked": [<NotebookID>], "heard": [<NotebookID>]}`, where `looked`
+has every notebook an import has compared, and `heard` those of them compared
+since recordings come in, absent when there are none. One that does not read is as none.
 
 The assistant's are there too, as JSON, and no more in a patch, and so is
 the note of a recording being made. A value of

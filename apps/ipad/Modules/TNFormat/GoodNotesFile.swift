@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import TNModel
 
 /// A GoodNotes notebook as its `.goodnotes` file holds it, in page points
 /// with the origin at the top left and y down, as a page of ours has them.
@@ -11,12 +12,28 @@ package struct GoodNotesFile: Sendable {
     package let name: String
     /// In the notebook's order.
     package let pages: [Page]
-    /// How many recordings are in it, which the import leaves behind.
-    package let recordings: Int
+    /// What was recorded in it, the oldest first.
+    package let recordings: [Recording]
+    /// How many more were, whose audio isn't in the file or that don't say
+    /// when they began.
+    package let lostRecordings: Int
     /// Every page of it is a whiteboard's. No file seen mixes the two.
     package var isWhiteboard: Bool { pages.allSatisfy { $0.size == nil } }
     private let archive: GoodNotesArchive
     private let attachments: [String: String]
+    /// When each thing drawn while recording was, by its identity, in
+    /// milliseconds since 1970.
+    private let times: [String: Int64]
+
+    package struct Recording: Sendable, Equatable {
+        /// The attachment its audio is.
+        package let audio: String
+        package let stretch: RecordingStretch
+        /// Nil for one nobody named.
+        package let name: String?
+        /// Nil when nothing was read in it.
+        package let transcript: Transcript?
+    }
 
     package struct Page: Sendable {
         /// Nil for a whiteboard, which has no edges.
@@ -30,6 +47,8 @@ package struct GoodNotesFile: Sendable {
         /// Something was changed about it in a way this reader has not met, so
         /// its place or its paper may not be what GoodNotes shows.
         package let hasUnreadChange: Bool
+        /// How many entries of an outline somebody made are on it.
+        package let outlined: Int
         /// Where in the file what is on the page is; nil for an empty page.
         fileprivate let content: String?
     }
@@ -95,6 +114,9 @@ package struct GoodNotesFile: Sendable {
         package let isRuled: Bool
         /// GoodNotes draws it in dashes or dots.
         package let isDashed: Bool
+        /// When it was drawn, in milliseconds since 1970: known only for one
+        /// drawn while recording.
+        package var written: Int64? = nil
 
         /// The fountain, ball and brush pens are told apart by the widths
         /// they draw and by nothing else.
@@ -205,7 +227,7 @@ package struct GoodNotesFile: Sendable {
     /// damaged one has refused the file already.
     package func content(of page: Page) throws(GoodNotesFault) -> Content {
         guard let path = page.content else { return Content() }
-        return try Self.content(path, in: archive)
+        return try Self.content(path, in: archive, times: times)
     }
 
     /// Which file in the archive `attachment` is. A long PDF has an identity
@@ -216,9 +238,29 @@ package struct GoodNotesFile: Sendable {
         guard let path = attachments[id] else { throw .damaged("attachment \(id)") }
         return try archive.read(path)
     }
+
+    /// A recording's audio, which is an `.m4a` as it is.
+    package func audio(of recording: Recording) throws(GoodNotesFault) -> Data {
+        let data = try attachment(recording.audio)
+        guard data.dropFirst(4).starts(with: Data("ftyp".utf8)) else { throw .damaged("attachment \(recording.audio)") }
+        return data
+    }
 }
 
 extension GoodNotesFile.Item {
+    /// When it was drawn, for a stroke that says so.
+    package var written: Int64? {
+        if case .stroke(let stroke) = self { return stroke.written }
+        return nil
+    }
+
+    /// This, when it is a stroke, as one drawn at `time`.
+    fileprivate func written(at time: Int64?) -> GoodNotesFile.Item {
+        guard let time, case .stroke(var stroke) = self else { return self }
+        stroke.written = time
+        return .stroke(stroke)
+    }
+
     /// This, on a page whose corner is at `origin` of this one and which is
     /// `scale` times as big.
     package func moved(from origin: CGPoint, scaledBy scale: Double) -> GoodNotesFile.Item {
@@ -238,7 +280,7 @@ extension GoodNotesFile.Item {
         case .stroke(let stroke):
             return .stroke(GoodNotesFile.Stroke(
                 start: place(stroke.start), curves: place(stroke.curves), width: stroke.width * scale, widths: stroke.widths?.map { $0 * scale },
-                color: stroke.color, tool: stroke.tool, isRuled: stroke.isRuled, isDashed: stroke.isDashed
+                color: stroke.color, tool: stroke.tool, isRuled: stroke.isRuled, isDashed: stroke.isDashed, written: stroke.written
             ))
         case .tape(let tape):
             return .tape(GoodNotesFile.Tape(
@@ -287,7 +329,11 @@ extension GoodNotesFile {
         // The paper a page is on, how it is turned, and whether it is marked.
         var wanted: [String: Latest<String>] = [:], turns: [String: Latest<UInt64>] = [:], bookmarked: [String: Latest<Bool>] = [:]
         var names: [String: Latest<String>] = [:], colors: [String: Latest<Color>] = [:]
-        var recorded: Set<String> = [], unheard: Set<String> = []
+        var recorded: [String: ProtoMessage] = [:], unheard: Set<String> = []
+        var heard: [String: [(line: TranscriptLine, language: String?)]] = [:]
+        // How far into which recording each thing was drawn.
+        var moments: [(recording: String, thing: String, after: UInt64)] = []
+        var outlined: [String: Set<String>] = [:]
         var unknown: Set<String> = []
         for event in events {
             guard let subject = event.string(1), let kind = event.fields.first(where: { $0.number > 1 })?.number,
@@ -314,10 +360,17 @@ extension GoodNotesFile {
                 if let flag = body.message(3) { bookmarked[subject, default: Latest()].take(flag.integer(1) == 1, flag) }
             case .boardNamed:
                 if let title = body.message(3) { names[subject, default: Latest()].take(title.string(1), title) }
-            case .recorded:
-                // Its audio is in the file until it is deleted.
-                if let audio = body.string(2), attachments[audio] != nil { recorded.insert(subject) }
+            case .outlined: outlined[subject, default: []].insert(body.string(2) ?? "")
+            case .boardColored:
+                if let look = body.message(3) { colors[subject, default: Latest()].take(look.message(1)?.message(2)?.message(1)?.message(2).flatMap(Self.color), look) }
+            case .recorded, .drawnRecording:
+                if kind == 160 { recorded[subject] = body }
+                for thing in body.message(kind == 160 ? 5 : 3)?.messages(1) ?? [] {
+                    if let id = thing.string(1), let moment = thing.message(2) { moments.append((subject, id, moment.integer(1) ?? 0)) }
+                }
             case .recordingDeleted: unheard.insert(subject)
+            case .heard:
+                if let recording = body.string(3), let line = Self.line(body) { heard[recording, default: []].append((line, body.string(6))) }
             case .known: break
             case nil: unknown.insert(subject)
             }
@@ -339,12 +392,49 @@ extension GoodNotesFile {
             let board = Board(ground: ground, color: colors[id]?.value, name: names[id]?.value.flatMap(Self.given))
             pages.append(Page(
                 size: size, paper: isBoard ? nil : paper.flatMap(Self.paperSource), quarterTurns: Int((turns[id]?.value ?? 0) % 4),
-                isBookmarked: bookmarked[id]?.value == true, board: isBoard ? board : nil, hasUnreadChange: unknown.contains(id), content: content
+                isBookmarked: bookmarked[id]?.value == true, board: isBoard ? board : nil, hasUnreadChange: unknown.contains(id),
+                outlined: outlined[id]?.count ?? 0, content: content
             ))
         }
         self.name = name.value ?? ""
         self.pages = pages
-        recordings = recorded.subtracting(unheard).count
+        let kept = recorded.filter { !unheard.contains($0.key) }, files = Set(attachments.keys)
+        recordings = kept.compactMap { id, body in
+            guard let audio = body.string(2), files.contains(audio), let stretch = Self.stretch(body) else { return nil }
+            let lines = (heard[id] ?? []).sorted { ($0.line.start, $0.line.end) < ($1.line.start, $1.line.end) }
+            // Of all it was heard in. A tag for none is `und`.
+            let language = lines.lazy.compactMap(\.language).first { !$0.isEmpty }.map { Locale(identifier: $0).identifier(.bcp47) }
+            return Recording(
+                audio: audio, stretch: stretch, name: body.message(6)?.string(1).flatMap { $0.isEmpty ? nil : $0 },
+                transcript: lines.isEmpty ? nil : Transcript(language: language ?? "und", lines: lines.map(\.line))
+            )
+        }.sorted { ($0.stretch.start, $0.audio) < ($1.stretch.start, $1.audio) }
+        lostRecordings = kept.count - recordings.count
+        // One that was deleted was still being made when these were drawn.
+        let began = recorded.compactMapValues { Self.stretch($0)?.start }
+        times = Dictionary(moments.compactMap { moment in
+            began[moment.recording].map { (moment.thing, $0 + Int64(moment.after / Self.flicks)) }
+        }, uniquingKeysWith: min)
+    }
+
+    /// How many of what GoodNotes counts a recording in there are in a
+    /// millisecond.
+    private static let flicks: UInt64 = 705_600
+
+    /// When a recording began and how long it is.
+    private static func stretch(_ body: ProtoMessage) -> RecordingStretch? {
+        guard let began = body.double(10), began >= 1, began < 1e14, let length = body.integer(4), length >= flicks else { return nil }
+        return RecordingStretch(start: Int64(began.rounded()), length: Int(length / flicks))
+    }
+
+    /// Something heard in a recording; nil for a line of no words, or of no
+    /// place in it.
+    private static func line(_ body: ProtoMessage) -> TranscriptLine? {
+        let text = body.message(7)?.string(1)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let start = body.double(4) ?? 0, end = body.double(5) ?? 0
+        guard !text.isEmpty, (0..<1e9).contains(start), (0..<1e9).contains(end) else { return nil }
+        let from = Int((start * 1000).rounded())
+        return TranscriptLine(start: from, end: max(from, Int((end * 1000).rounded())), text: text)
     }
 
     /// A board's name, but for the one GoodNotes gives each, which says where
@@ -356,9 +446,12 @@ extension GoodNotesFile {
 
     private enum EventKind {
         case notebookCreated, notebookRenamed, paper, pageAdded, pageMoved, pageDeleted, pagePaper, pageTurned, pageBookmarked
-        case boardNamed, recorded, recordingDeleted
+        case outlined, boardNamed, boardColored, recorded, recordingDeleted, heard
+        /// More of what was drawn while recording.
+        case drawnRecording
         /// Met, and nothing a page shows: attachments, covers, the last page
-        /// looked at, handwriting search, what was heard and the outline.
+        /// looked at, handwriting search and its language, that a recording
+        /// was read, and a PDF's outline, which is read from the PDF.
         case known
 
         init?(rawValue: UInt64) {
@@ -373,9 +466,13 @@ extension GoodNotesFile {
             case 63: self = .pageTurned
             case 57: self = .pageBookmarked
             case 64: self = .boardNamed
+            case 65: self = .outlined
+            case 292: self = .boardColored
             case 160: self = .recorded
+            case 161: self = .drawnRecording
             case 163: self = .recordingDeleted
-            case 6, 10, 33, 34, 62, 65, 102...106, 161, 210, 213: self = .known
+            case 210: self = .heard
+            case 6, 10, 33, 34, 60, 62, 102...106, 213: self = .known
             default: return nil
             }
         }
@@ -457,7 +554,7 @@ extension GoodNotesFile {
     }
 
     /// The file is pairs: what an element is, then the element.
-    private static func content(_ path: String, in archive: GoodNotesArchive) throws(GoodNotesFault) -> Content {
+    private static func content(_ path: String, in archive: GoodNotesArchive, times: [String: Int64] = [:]) throws(GoodNotesFault) -> Content {
         let records = try stream(path, in: archive)
         guard records.count.isMultiple(of: 2) else { throw .damaged(path) }
         var placed: [Placed] = []
@@ -498,11 +595,11 @@ extension GoodNotesFile {
             // One on a note that was deleted went with it.
             if let parent, origins[parent] == nil { continue }
             guard let lines = lines(of: body, from: parent.flatMap { origins[$0] } ?? .zero) else { unread += 1; continue }
-            placed += lines.map { Placed(id: id, parent: parent, depth: Depth(body.message(7)), item: $0) }
+            placed += lines.map { Placed(id: id, parent: parent, depth: Depth(body.message(7)), item: $0.written(at: times[id])) }
         }
         for (id, body) in connectors {
             guard let lines = connector(body, between: shapes) else { unread += 1; continue }
-            placed += lines.map { Placed(id: id, parent: nil, depth: Depth(body.message(7)), item: .stroke($0)) }
+            placed += lines.map { Placed(id: id, parent: nil, depth: Depth(body.message(7)), item: .stroke($0).written(at: times[id])) }
         }
         // What is written on a note or a shape lies right on it.
         let children = Dictionary(grouping: placed.filter { $0.parent != nil }, by: { $0.parent ?? "" })

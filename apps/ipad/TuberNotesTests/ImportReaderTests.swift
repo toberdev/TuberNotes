@@ -78,9 +78,10 @@ struct ImportReaderTests {
         backup.made = 0
         backup.alreadyIn = 470
         backup.linedUp = 5
+        backup.recordings = 141
         backup.findings.differing = (0..<4).map { _ in .init(id: NotebookID(), differences: [ImportDifference(.recordings)]) }
         #expect(Workspace.note(on: backup) == "0 notebooks imported into Backup. 470 notebooks were already there. "
-            + "5 boards are lined up as in GoodNotes now. 4 notebooks came in differently.")
+            + "5 boards are lined up as in GoodNotes now. 141 recordings were added to notebooks already there. 4 notebooks came in differently.")
     }
 
     @Test("Every way to be different has words for one and for several, and none of them says the same as another")

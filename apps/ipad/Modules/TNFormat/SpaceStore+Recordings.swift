@@ -35,6 +35,14 @@ extension SpaceStore {
         return held
     }
 
+    /// When each recording a document has began, and each it had that was
+    /// deleted, in milliseconds since 1970: what says two of them are one.
+    package func recordingStarts(of document: NotebookID) throws(FormatFault) -> Set<Int64> {
+        Set(try recordingNodes(of: document).compactMap { node in
+            node.fields[Field.recording].flatMap { try? Codecs.decodeStrict(RecordingRecord.self, from: $0) }?.stretches.first?.start
+        })
+    }
+
     private func recordingNodes(of document: NotebookID) throws(FormatFault) -> [SpaceNode] {
         do { return try space.tree(document.raw, includingDead: true, depth: 1).filter { $0.kind == Kind.recording } } catch { throw .space(error) }
     }

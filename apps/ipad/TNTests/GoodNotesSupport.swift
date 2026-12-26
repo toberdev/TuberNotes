@@ -21,6 +21,9 @@ struct Proto {
     func float(_ field: UInt64, _ value: Double) -> Proto {
         adding(field, 5, withUnsafeBytes(of: Float(value).bitPattern.littleEndian) { Data($0) })
     }
+    func double(_ field: UInt64, _ value: Double) -> Proto {
+        adding(field, 1, withUnsafeBytes(of: value.bitPattern.littleEndian) { Data($0) })
+    }
     func bytes(_ field: UInt64, _ value: Data) -> Proto { adding(field, 2, Self.varint(UInt64(value.count)) + value) }
     func string(_ field: UInt64, _ value: String) -> Proto { bytes(field, Data(value.utf8)) }
     func message(_ field: UInt64, _ value: Proto) -> Proto { bytes(field, value.data) }
@@ -136,8 +139,44 @@ struct GoodNotesFixture {
         Proto().string(1, page.uuidString).message(kind, Proto().message(3, .register(value, count: count)))
     }
 
-    /// A recording, whose audio is `attachment`, and one deleted again.
-    static func recording(_ id: String = UUID().uuidString, attachment: String) -> Proto { Proto().string(1, id).message(160, Proto().string(1, id).string(2, attachment)) }
+    /// A recording, whose audio is `attachment`, `length` seconds long, and
+    /// what was drawn in it, by its identity and how many seconds in.
+    static func recording(
+        _ id: String = UUID().uuidString, attachment: String, began: Double = 1_789_000_000_000, length: Double = 60, name: String? = nil,
+        drawn: [(id: String, after: Double)] = []
+    ) -> Proto {
+        let body = Proto().string(1, id).string(2, attachment).integer(4, flicks(length)).message(5, moments(drawn))
+            .message(6, .register(name.map { Proto().string(1, $0) } ?? Proto(), count: 1)).double(10, began)
+        return Proto().string(1, id).message(160, body)
+    }
+    /// More of what was drawn in one.
+    static func drawn(in recording: String, _ drawn: [(id: String, after: Double)]) -> Proto {
+        Proto().string(1, recording).message(161, Proto().string(1, recording).message(3, moments(drawn)))
+    }
+    /// A line of what was said in one, from and to a second of it.
+    static func heard(in recording: String, _ text: String, from start: Double, to end: Double, language: String? = "en") -> Proto {
+        let id = UUID().uuidString
+        var body = Proto().string(1, id).string(3, recording)
+        // A zero is left out.
+        if start != 0 { body = body.double(4, start) }
+        if end != 0 { body = body.double(5, end) }
+        if let language { body = body.string(6, language) }
+        return Proto().string(1, id).message(210, body.message(7, .register(Proto().string(1, text), count: 1)))
+    }
+    private static func moments(_ drawn: [(id: String, after: Double)]) -> Proto {
+        drawn.reduce(Proto()) { list, stroke in
+            let moment = stroke.after == 0 ? Proto() : Proto().integer(1, flicks(stroke.after))
+            return list.message(1, Proto().string(1, stroke.id).message(2, moment.string(2, UUID().uuidString)))
+        }
+    }
+    private static func flicks(_ seconds: Double) -> UInt64 { UInt64(seconds * 705_600_000) }
+    /// What starts as an `.m4a` does, and is no sound.
+    static func audio(_ mark: UInt8) -> Data { Data([0, 0, 0, 24]) + Data("ftypM4A ".utf8) + Data([mark]) }
+
+    /// An entry of an outline somebody made, on `page`.
+    static func outlined(_ page: UUID, _ entry: String = UUID().uuidString, title: String) -> Proto {
+        Proto().string(1, page.uuidString).message(65, Proto().string(1, page.uuidString).string(2, entry).message(5, .register(Proto().string(1, title), count: 1)))
+    }
     static func recordingDeleted(_ id: String) -> Proto { Proto().string(1, id).message(163, Proto().string(1, id)) }
 
     static func paper(_ id: String, attachment: String? = nil, size: (Double, Double)) -> Proto {

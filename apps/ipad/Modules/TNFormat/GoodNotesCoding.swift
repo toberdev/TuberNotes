@@ -149,6 +149,11 @@ struct ProtoMessage {
         return nil
     }
 
+    func double(_ number: UInt64) -> Double? {
+        if case .fixed64(let bits)? = last(number) { return Double(bitPattern: bits) }
+        return nil
+    }
+
     func bytes(_ number: UInt64) -> Data? {
         if case .bytes(let value)? = last(number) { return value }
         return nil

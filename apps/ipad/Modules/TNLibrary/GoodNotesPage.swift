@@ -51,6 +51,8 @@ struct GoodNotesPage {
     // MARK: The order
 
     private var time: Int64 = 0
+    /// When each thing still to be put on the page is, at the earliest.
+    private var starts: ArraySlice<Int64> = []
     /// Whether a stroke is the last thing put on the page.
     private var isOnStroke = false
     /// Where ink and raised layers lie, so far.
@@ -132,8 +134,8 @@ struct GoodNotesPage {
     }
 
     /// A line `width` wide through `points`, or as wide at each as `widths`
-    /// says. GoodNotes keeps no times, so a stroke is drawn at a steady 300
-    /// points a second, and a ruled line's samples are a second apart, which
+    /// says. GoodNotes doesn't keep how fast one was drawn, so it is at a steady
+    /// 300 points a second, and a ruled line's samples are a second apart, which
     /// is how a held shape's are known (`InkStroke.isHeldShape`).
     private mutating func draw(
         _ points: [CGPoint], width: Double, widths: [Double]? = nil, color: GoodNotesFile.Color, tool: GoodNotesFile.Stroke.Tool = .pen, isRuled: Bool = false
@@ -283,16 +285,25 @@ struct GoodNotesPage {
 
     /// Puts `items` on the page, bottom to top, the last of them at `now`:
     /// what a page of ours is ordered by is when each thing was put there,
-    /// and GoodNotes keeps only the order.
-    fileprivate mutating func add(_ items: [GoodNotesFile.Item], placed place: Placement, now: Int64, from source: inout GoodNotesPages) {
-        // A shape is at most three things, and a note as many more as are on it.
-        time = now - 3 * items.reduce(0) { sum, item in
-            if case .stickyNote(let note) = item { sum + 1 + Int64(note.written.count) } else { sum + 1 }
+    /// and GoodNotes keeps only the order, but for what was drawn while
+    /// recording, one of the recordings that began at `recordings`.
+    fileprivate mutating func add(
+        _ items: [GoodNotesFile.Item], placed place: Placement, now: Int64, recordings: [Int64], from source: inout GoodNotesPages
+    ) {
+        let things = items.flatMap { item in
+            guard case .stickyNote(let note) = item else { return [ImportTimes.Thing(item)] }
+            return [ImportTimes.Thing(item)] + note.written.map(ImportTimes.Thing.init)
         }
+        starts = ImportTimes.starts(of: things, recordings: recordings, now: now)[...]
+        time = (starts.first ?? now) - 1
         for item in items { add(item.moved(from: place.origin, scaledBy: place.scale), from: &source) }
     }
 
     private mutating func add(_ item: GoodNotesFile.Item, from source: inout GoodNotesPages) {
+        let start = starts.removeFirst()
+        // Layers with no ink between them keep one time, to be drawn as one.
+        let isStroke = if case .stroke = item { true } else { false }
+        if isOnStroke || isStroke { time = max(time, start - 1) }
         switch item {
         case .stroke(let stroke):
             let (points, widths) = Self.points(along: stroke)
@@ -430,6 +441,74 @@ struct GoodNotesPage {
     }
 }
 
+/// When the things on an imported page are said to have been put there.
+///
+/// Both what a page is ordered by and where in a recording a stroke was drawn
+/// are a stroke's one time. The order is kept whole. Of the strokes whose
+/// time is known as many keep it as rise with the order, and one moved to
+/// the front since takes a time among those round it.
+enum ImportTimes {
+    struct Thing {
+        /// When it was drawn, where that is known.
+        let written: Int64?
+        /// Milliseconds it has to itself. A shape is at most three things,
+        /// and a stroke is one: hundreds can have been put on in a moment.
+        let room: Int64
+
+        init(_ item: GoodNotesFile.Item) {
+            written = item.written
+            room = if case .stroke = item { 1 } else { 3 }
+        }
+    }
+
+    /// When each of `things`, bottom to top, is put on the page, with its room
+    /// before the next. One whose time isn't known was drawn before the
+    /// recording what is over it was drawn in, of those that began at
+    /// `recordings`, if what is under it allows, and the last ones just now.
+    static func starts(of things: [Thing], recordings: [Int64], now: Int64) -> [Int64] {
+        var beneath: [Int64] = [], all: Int64 = 0
+        for thing in things {
+            beneath.append(all)
+            all += thing.room
+        }
+        // Less the room of what is beneath, so that they need only not fall.
+        let levels = zip(things, beneath).map { thing, beneath in thing.written.map { $0 - beneath } }
+        var kept = rise(in: levels)[...], floor = Int64.min
+        return things.indices.map { index in
+            if let next = kept.first, let time = things[next].written, let ceiling = levels[next] {
+                let began = recordings.last { $0 <= time } ?? time
+                floor = max(floor, min(levels[index] ?? began - beneath[next], ceiling))
+                if next == index { kept.removeFirst() }
+            } else {
+                floor = max(floor, levels[index] ?? now - all)
+            }
+            return floor + beneath[index]
+        }
+    }
+
+    /// Where the most of `levels` that never fall are.
+    private static func rise(in levels: [Int64?]) -> [Int] {
+        // The last of the best run of each length, and what comes before each.
+        var ends: [Int] = [], before: [Int?] = Array(repeating: nil, count: levels.count)
+        for (index, level) in levels.enumerated() {
+            guard let level else { continue }
+            var low = 0, high = ends.count
+            while low < high {
+                let middle = (low + high) / 2
+                if levels[ends[middle]]! <= level { low = middle + 1 } else { high = middle }
+            }
+            if low > 0 { before[index] = ends[low - 1] }
+            if low == ends.count { ends.append(index) } else { ends[low] = index }
+        }
+        var rise: [Int] = [], at = ends.last
+        while let index = at {
+            rise.append(index)
+            at = before[index]
+        }
+        return rise.reversed()
+    }
+}
+
 /// The identities of what an import makes, one after another from a random
 /// one. The space keeps what it holds by identity, so things made apart are
 /// each a write of another part of its file, and a library brought in is a
@@ -481,7 +560,9 @@ struct GoodNotesPages {
         let place = file.isWhiteboard ? Placement(onBoard: content.items) : Placement(size: source.size, items: content.items)
         guard file.isWhiteboard || place.geometry.isWithinBounds else { throw .invalidWrite("page \(index + 1) is outside the page bounds") }
         var assets: [(ref: AssetRef, data: Data)] = []
-        var differences: [ImportDifference.Kind: Int] = [.things: content.unread, .changes: source.hasUnreadChange ? 1 : 0]
+        var differences: [ImportDifference.Kind: Int] = [
+            .things: content.unread, .outline: source.outlined, .changes: source.hasUnreadChange ? 1 : 0,
+        ]
         var paper = Paper.drawn(.blank)
         if let wanted = source.paper {
             if let found = self.paper(wanted, into: &assets) { paper = found } else { differences[.papers] = 1 }
@@ -499,7 +580,7 @@ struct GoodNotesPages {
             record: record, camera: place.camera, assets: assets, differences: differences, isLookedAt: isLookedAt, identities: identities,
             richText: richText
         )
-        page.add(content.items, placed: place, now: now, from: &self)
+        page.add(content.items, placed: place, now: now, recordings: file.recordings.map(\.stretch.start), from: &self)
         identities = page.identities
         if let turn = PageRotation(rawValue: source.quarterTurns * 90) { try page.turn(by: turn) }
         return page

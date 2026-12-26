@@ -105,11 +105,16 @@ extension Library {
             }
             // What this iPad opens each board at, and draws its cover from.
             if isBoard { try await notebook.writeView(ViewState(currentPageID: records[0].id, cameras: cameras)) }
+            let recordings = try await keepRecordings(of: file, in: id, store: store)
+            if Task.isCancelled {
+                try? await store.abandon(id)
+                return nil
+            }
+            differences.add([.recordings: recordings.lost], on: nil)
         } catch {
             try? await store.abandon(id)
             throw .format(error)
         }
-        differences.add([.recordings: file.recordings], on: nil)
         let name = name ?? ((try? LibraryStore.validate(name: file.name)) == nil ? fallback : file.name)
         do {
             let item = try await store.enter(id, named: name, in: folder)
@@ -118,5 +123,31 @@ extension Library {
             try? await store.abandon(id)
             throw error
         }
+    }
+
+    /// The recordings of `file` kept with `document`, but for one that began
+    /// when one it has did, or one deleted from it: how many went in, and how
+    /// many can't, their audio missing or unreadable. Their audio is in memory
+    /// one at a time, since an hour of it is tens of megabytes. Stops when the
+    /// task is cancelled.
+    nonisolated static func keepRecordings(
+        of file: GoodNotesFile, in document: NotebookID, store: LibraryStore
+    ) async throws(FormatFault) -> (kept: Int, lost: Int) {
+        var kept = 0, lost = file.lostRecordings
+        guard !file.recordings.isEmpty else { return (kept, lost) }
+        let had = try await store.space.recordingStarts(of: document)
+        for recording in file.recordings where !Task.isCancelled && !had.contains(recording.stretch.start) {
+            guard let audio = try? file.audio(of: recording) else {
+                lost += 1
+                continue
+            }
+            let made = Recording(
+                id: RecordingID(), audio: AssetRef(id: AssetID(), format: .m4a), stretches: [recording.stretch], name: recording.name,
+                transcript: recording.transcript
+            )
+            // Not for a document that was deleted for good meanwhile.
+            if try await store.space.keep(made, audio: audio, in: document) { kept += 1 }
+        }
+        return (kept, lost)
     }
 }

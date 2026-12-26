@@ -7,6 +7,7 @@ import TNEditor
 @testable import TNLibrary
 @testable import TNModel
 @testable import TNNotebook
+import TNRecording
 @testable import TNRender
 
 @Suite("GoodNotes: the file")
@@ -26,7 +27,7 @@ struct GoodNotesFileTests {
         #expect(file.name == "Cells")
         // 1/132 inch to 1/72, and a capital sorts before a small letter.
         #expect(file.pages.map(\.size) == [CGSize(width: 792, height: 612), CGSize(width: 360, height: 360), CGSize(width: 612, height: 792)])
-        #expect(file.pages.allSatisfy { !$0.hasUnreadChange } && file.recordings == 0)
+        #expect(file.pages.allSatisfy { !$0.hasUnreadChange } && file.recordings.isEmpty && file.lostRecordings == 0)
     }
 
     @Test("A page that was moved is where it was last put, whatever order that was written in")
@@ -189,28 +190,98 @@ struct GoodNotesFileTests {
         let dotted = GoodNotesFile.Board.Ground.dotted.rawValue
         var fixture = GoodNotesFixture(pages: [board("a", dotted), board("b", nil), board("c", UUID().uuidString), board("d", dotted.lowercased())])
         fixture.pages[3].color = .color(0.1, 0.1, 0.2)
+        let look = Proto().message(2, Proto().message(1, Proto().message(1, .color(0.9, 0.9, 0.9)).message(2, .color(0.1, 0.1, 0.3))))
         func named(_ page: Int, _ name: String, count: UInt64) -> Proto {
             GoodNotesFixture.change(fixture.pages[page].id, kind: 64, to: Proto().string(1, name), count: count)
         }
-        fixture.extraEvents = [named(0, "Board 1", count: 1), named(1, "Board 2", count: 1), named(1, " Heart ", count: 2)]
+        fixture.extraEvents = [named(0, "Board 1", count: 1), named(1, "Board 2", count: 1), named(1, " Heart ", count: 2),
+            GoodNotesFixture.change(fixture.pages[2].id, kind: 292, to: Proto().message(1, look), count: 2)]
         let file = try GoodNotesFile(fixture.data)
         #expect(file.pages.map(\.board?.ground) == [.dotted, .dotted, nil, .dotted] && file.pages.allSatisfy { $0.board != nil })
         #expect(file.pages.map(\.board?.name) == [nil, "Heart", nil, nil] && file.isWhiteboard)
         #expect(file.pages.allSatisfy { !$0.hasUnreadChange })
-        #expect(file.pages.map { $0.board?.color.map { ($0.blue * 10).rounded() } } == [nil, nil, nil, 2])
+        #expect(file.pages.map { $0.board?.color.map { ($0.blue * 10).rounded() } } == [nil, nil, 3, 2])
         #expect(try GoodNotesFile(GoodNotesFixture(pages: [.init(order: "a")]).data).pages[0].board == nil)
     }
 
-    @Test("A recording counts while its audio is in the file, and not once it was deleted")
+    @Test("A recording has its start, its length, its name and what was said in it, in order, and one that was deleted isn't there")
     func recordings() throws {
         var fixture = GoodNotesFixture(pages: [.init(order: "a")])
-        fixture.attachments = ["one": Data("m4a".utf8), "two": Data("m4a".utf8)]
-        let gone = UUID().uuidString
+        fixture.attachments = ["one": Data([1]), "two": Data([2]), "three": Data([3])]
+        let (first, second, gone) = ("R1", "R2", "R3")
         fixture.extraEvents = [
-            GoodNotesFixture.recording(attachment: "one"), GoodNotesFixture.recording(attachment: "nowhere"),
-            GoodNotesFixture.recording(gone, attachment: "two"), GoodNotesFixture.recordingDeleted(gone),
+            GoodNotesFixture.heard(in: second, "and that is it", from: 4.0004, to: 5.5), GoodNotesFixture.heard(in: second, " \n", from: 1, to: 2),
+            GoodNotesFixture.heard(in: second, " Hello ", from: 0, to: 0.75), GoodNotesFixture.heard(in: gone, "nothing", from: 0, to: 1),
+            GoodNotesFixture.heard(in: second, "backwards", from: 9, to: 8), GoodNotesFixture.heard(in: second, "never", from: .nan, to: 8),
+            GoodNotesFixture.recording(second, attachment: "two", began: 1_789_000_100_000.4, length: 60.5, name: "Limits"),
+            GoodNotesFixture.recording(first, attachment: "one"), GoodNotesFixture.recording(attachment: "nowhere"),
+            GoodNotesFixture.recording(attachment: "one", began: 0), GoodNotesFixture.recording(attachment: "one", began: .infinity),
+            GoodNotesFixture.recording(attachment: "one", length: 0),
+            GoodNotesFixture.recording(gone, attachment: "three"), GoodNotesFixture.recordingDeleted(gone),
         ]
-        #expect(try GoodNotesFile(fixture.data).recordings == 1)
+        let file = try GoodNotesFile(fixture.data)
+        #expect(file.recordings == [
+            .init(audio: "one", stretch: RecordingStretch(start: 1_789_000_000_000, length: 60_000), name: nil, transcript: nil),
+            .init(audio: "two", stretch: RecordingStretch(start: 1_789_000_100_000, length: 60_500), name: "Limits", transcript: Transcript(language: "en", lines: [
+                TranscriptLine(start: 0, end: 750, text: "Hello"), TranscriptLine(start: 4000, end: 5500, text: "and that is it"),
+                TranscriptLine(start: 9000, end: 9000, text: "backwards"),
+            ])),
+        ])
+        #expect(file.lostRecordings == 4 && file.recordings.allSatisfy { $0.transcript?.fault == nil })
+        #expect(throws: GoodNotesFault.self, "it is no .m4a") { try file.audio(of: file.recordings[0]) }
+
+        for (given, tag) in [("en_US", "en-US"), ("zh-Hans", "zh-Hans"), (nil, "und"), ("", "und")] {
+            fixture.extraEvents = [GoodNotesFixture.recording(first, attachment: "one"), GoodNotesFixture.heard(in: first, "Hi", from: 0, to: 1, language: given)]
+            #expect(try GoodNotesFile(fixture.data).recordings.first?.transcript?.language == tag)
+        }
+    }
+
+    @Test("What was drawn while recording knows when, whichever event says so, and nothing else does")
+    func drawnWhileRecording() throws {
+        func line(_ id: String, depth: UInt64) -> GoodNotesFixture.Element { GoodNotesFixture.stroke(id: id, from: (11, 22), [((22, 22), (33, 44))], depth: depth) }
+        var fixture = GoodNotesFixture(pages: [.init(order: "a", elements: [line("S0", depth: 1), line("S1", depth: 2), line("S2", depth: 3), line("S3", depth: 4)])])
+        fixture.extraEvents = [
+            GoodNotesFixture.drawn(in: "R1", [("S2", 7.25)]), GoodNotesFixture.drawn(in: "nowhere", [("S0", 1)]),
+            GoodNotesFixture.recording("R1", attachment: "gone", drawn: [("S1", 0), ("erased", 2), ("S2", 9)]),
+        ]
+        let file = try GoodNotesFile(fixture.data)
+        #expect(strokes(try file.content(of: file.pages[0])).map(\.written) == [nil, 1_789_000_000_000, 1_789_000_007_250, nil])
+    }
+
+    @Test("Things keep their order whatever time they say, and as many as can keep that time")
+    func times() {
+        func things(_ written: [Int64?]) -> [ImportTimes.Thing] {
+            // One nobody timed is a picture.
+            written.map { time in
+                ImportTimes.Thing(time.map { .stroke(.init(
+                    start: .zero, curves: [], width: 1, widths: nil, color: .init(red: 0, green: 0, blue: 0, alpha: 1), tool: .pen,
+                    isRuled: false, isDashed: false, written: $0
+                )) } ?? .image(.init(attachment: "", frame: .zero, angle: 0)))
+            }
+        }
+        func starts(_ written: [Int64?], _ recordings: [Int64] = [1000]) -> [Int64] { ImportTimes.starts(of: things(written), recordings: recordings, now: 90_000) }
+        #expect(starts([]) == [])
+        #expect(starts([nil, nil, nil]) == [89_991, 89_994, 89_997])
+        #expect(starts([1500, 1600, 1700]) == [1500, 1600, 1700])
+        // Before the recording, in the midst of it, and since.
+        #expect(starts([nil, nil, 1500, nil, 1700, nil]) == [994, 997, 1500, 1501, 1700, 89_997])
+        // Between two recordings.
+        #expect(starts([1500, nil, 5500], [1000, 5000]) == [1500, 4997, 5500])
+        // Brought to the front since, and sent to the back.
+        #expect(starts([1500, 1600, 1550, 1700]) == [1500, 1549, 1550, 1700])
+        #expect(starts([1500, 1600, 1700, 1400]) == [1500, 1600, 1700, 1701])
+        #expect(starts([1900, 1500, 1600, 1700]) == [1499, 1500, 1600, 1700])
+        // Put on in one moment.
+        #expect(starts([1500, 1500, 1501]) == [1499, 1500, 1501])
+        // From a clock ahead of this one.
+        #expect(starts([99_000, nil]) == [99_000, 99_001])
+
+        var random = SystemRandomNumberGenerator()
+        for _ in 0..<200 {
+            let written = (0..<40).map { _ in Bool.random(using: &random) ? Int64.random(in: 1000...1400, using: &random) : nil }
+            let made = starts(written, [1000, 1200]), rooms = things(written).map(\.room)
+            #expect(zip(zip(made, made.dropFirst()), rooms).allSatisfy { $0.1 - $0.0 >= $1 }, "\(written)")
+        }
     }
 
     @Test("A dashed line is known by its dashes")
@@ -401,6 +472,54 @@ struct GoodNotesImportTests {
         let papers = try await pages(made, in: library).map(\.record.paper)
         guard case .pdf(let one, 0)? = papers.first, case .pdf(let other, 2)? = papers.last else { Issue.record("\(papers)"); return }
         #expect(one == other)
+    }
+
+    @Test("A recording comes in with its audio as it is, plays, and has what was drawn meanwhile at its place in it, in the order of the page")
+    func recordings() async throws {
+        let (scratch, library) = try makeLibrary()
+        defer { withExtendedLifetime(scratch) {} }
+        func line(_ id: String, _ y: Double, depth: UInt64) -> GoodNotesFixture.Element {
+            GoodNotesFixture.stroke(id: id, from: (110, y), [(control: (220, y), end: (330, y))], depth: depth)
+        }
+        let sound = try await TestSound.kept(seconds: 2), began: Int64 = 1_789_000_000_000
+        var fixture = GoodNotesFixture(pages: [.init(order: "a", elements: [
+            line("before", 110, depth: 1), line("one", 220, depth: 2),
+            GoodNotesFixture.image("photo", x: 0, y: 0, width: 440, height: 440, depth: 3),
+            line("two", 220, depth: 4), line("front", 330, depth: 5), line("three", 440, depth: 6), line("after", 550, depth: 7),
+        ])])
+        fixture.attachments = ["photo": try picture(20, 20), "sound": sound]
+        fixture.extraEvents = [
+            GoodNotesFixture.recording("R1", attachment: "sound", began: Double(began), length: 2, drawn: [("one", 0.5), ("two", 1.25), ("front", 0.25)]),
+            GoodNotesFixture.drawn(in: "R1", [("three", 1.75)]), GoodNotesFixture.heard(in: "R1", "One tone", from: 0.25, to: 1.5),
+        ]
+        let made = try #require(try await library.importGoodNotes(fixture.data, named: "", in: "") { _, _ in })
+        #expect(made.differences.isEmpty)
+        let id = try #require(made.item.notebookID), space = library.store.space
+        let held = try await space.recordings(of: id), recording = try #require(held.recordings.first)
+        #expect(held.faults.isEmpty && held.recordings.count == 1 && recording.stretches == [RecordingStretch(start: began, length: 2000)])
+        #expect(recording.transcript == Transcript(language: "en", lines: [TranscriptLine(start: 250, end: 1500, text: "One tone")]))
+        #expect(try await space.readAsset(recording.audio, of: id) == sound)
+
+        let page = try await pages(made, in: library)[0], raised = try #require(page.layers.first?.raised)
+        let strokes = page.ink.inOrder.strokes, created = strokes.map(\.created)
+        #expect(strokes.map { ($0.bounds.midY / 60).rounded() } == [1, 2, 2, 3, 4, 5], "bottom to top, as they were")
+        #expect([created[1], created[2], created[4]].map { $0 - began } == [500, 1250, 1750])
+        #expect(created[0] < began && created[1] < raised && raised <= created[2] && created[3] == created[2] + 1)
+        #expect(created[5] > began + 2000 && created[5] <= Int64(Date().timeIntervalSince1970 * 1000))
+
+        // As the recordings' list has it, and its player.
+        let book = RecordingBook(store: space, speech: ScriptedSpeech([])), player = RecordingPlayer()
+        await book.load(id)
+        #expect(book.recordings(of: id) == [recording])
+        player.open(recording, in: id, audio: book.audio(of: recording, in: id))
+        let lines = try #require(recording.transcript?.lines)
+        player.seek(to: lines[0].start)
+        #expect(player.item?.recording == recording && abs(player.time - 250) < 50)
+        #expect(recording.transcript?.line(at: Int(created[1] - recording.stretches[0].start)) == 0, "a stroke's place in the audio is in the line being said")
+        player.close()
+        // Another copy has one of its own.
+        let copy = try #require(try await library.importGoodNotes(fixture.data, named: "", in: "") { _, _ in }?.item.notebookID)
+        #expect(try await space.recordings(of: copy).recordings.map(\.id) != [recording.id])
     }
 
     @Test("What covered something still covers it, and what is written on it stays on it")
@@ -658,12 +777,18 @@ struct GoodNotesImportTests {
                 GoodNotesFixture.textBox(x: 100, y: 500, text: [GoodNotesFixture.run("See", link: "goodnotes://page/3")], size: (200, 40), depth: 2),
             ]),
         ])
-        fixture.attachments = ["audio": Data("m4a".utf8)]
-        fixture.extraEvents = [GoodNotesFixture.recording(attachment: "audio"), Proto().string(1, fixture.pages[1].id.uuidString).message(292, Proto().integer(1, 1))]
+        fixture.attachments = ["audio": GoodNotesFixture.audio(1), "damaged": Data([1])]
+        fixture.extraEvents = [
+            GoodNotesFixture.recording(attachment: "audio"), GoodNotesFixture.recording(attachment: "damaged"), GoodNotesFixture.recording(attachment: "nowhere"),
+            GoodNotesFixture.outlined(fixture.pages[1].id, "one", title: "Cells"), GoodNotesFixture.outlined(fixture.pages[1].id, "one", title: "The cell"),
+            GoodNotesFixture.outlined(fixture.pages[2].id, title: "Organelles"),
+            Proto().string(1, fixture.pages[1].id.uuidString).message(77, Proto().integer(1, 1)),
+        ]
         let made = try #require(try await library.importGoodNotes(fixture.data, named: "", in: "") { _, _ in })
         let ids = try await pages(made, in: library).map(\.record.id)
         #expect(made.differences == [
-            ImportDifference(.things, 1, on: ids[2]), ImportDifference(.papers, 1, on: ids[2]), ImportDifference(.recordings, 1),
+            ImportDifference(.things, 1, on: ids[2]), ImportDifference(.papers, 1, on: ids[2]), ImportDifference(.recordings, 2),
+            ImportDifference(.outline, 2, on: ids[1]),
             ImportDifference(.changes, 1, on: ids[1]), ImportDifference(.dashes, 3, on: ids[1]), ImportDifference(.pencil, 1, on: ids[1]),
             ImportDifference(.links, 1, on: ids[2]),
         ])

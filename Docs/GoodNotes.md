@@ -61,8 +61,10 @@ the length times 6/11. The origin is a page's top left, y down.
 | 57 | A page was bookmarked (from the backup, and a guess from how few pages have it) | 3, a value that can change: 1 is bookmarked |
 | 63 | A page was turned (from the backup) | 3 quarters of a turn clockwise, a value that can change |
 | 64 | A page was named (from the backup). GoodNotes names a whiteboard's boards itself, "Board 1" on | 3 the name, a value that can change. Read for a whiteboard |
-| 160, 163 | A recording was made (from the backup), deleted | 2 the attachment with its audio, counted when it is in the file; nothing |
-| 6, 10, 33, 34, 62, 65, 102–106, 161, 210, 213 | An attachment, the last page looked at, covers, the outline, handwriting search, page contents made, audio | Nothing |
+| 292 | A whiteboard's look was changed (from the backup) | 3 `{1: {2: {1: look}}}`, a value that can change, one level deeper than 54's 17 |
+| 65 | An entry of an outline somebody made was put on a page (from the backup) | 2 its identity. 5 is its title and 6 the entry it is under, values that can change. Counted |
+| 160, 161, 163, 210 | A recording was made, more was drawn in it, it was deleted, a line was heard in it (from the backup) | *A recording* |
+| 6, 10, 33, 34, 60, 62, 102–106, 213 | An attachment, the last page looked at, covers, the language of handwriting search, a PDF's own outline, handwriting search, page contents made, that a recording was read | Nothing |
 
 **Pages are in the byte order of their `order`,** a text that leaves room
 for a page between any two others.
@@ -80,6 +82,29 @@ See *A whiteboard's ground*.
 GoodNotes gives a PDF another identity for each hundred pages of it, with
 which hundred in event 6's field 12, but every one names the same file, which
 has all the pages.
+
+## A recording
+
+All of it from one person's backup: 142 recordings in 78 notebooks.
+
+| Event | |
+|---|---|
+| 160, made | 2 the attachment that is its audio, 4 how long it is, 5 what was drawn meanwhile, 6 a value that can change, which had no value in any and is taken for its name, 10 when it began, in milliseconds since 1970, a double |
+| 161, more was drawn | 3 what was drawn. What it is about is the recording |
+| 210, a line was heard | 3 the recording, 4 and 5 from when to when, in seconds, doubles, 6 the language, `en` in all, 7 `{1: text}`, a value that can change |
+| 163, deleted | |
+
+**What was drawn** is `{1: {1: element, 2: {1: moment}}}`, the inner message
+repeated: an element of a page and how far into the recording it was drawn.
+
+**A length and a moment** are counted in 1/705,600,000 of a second. A moment
+is more likely when a stroke was finished than when it was begun: from the
+moment before to a long stroke's own is twice as long as from there to the next.
+An element may have several, some from more than one recording, and the earliest
+is read.
+
+The audio is an `.m4a`, AAC in one channel. Its own length and the time it
+says it was made are the event's 4 and 10, in every one looked at.
 
 ## A whiteboard's ground
 
@@ -264,6 +289,7 @@ own style, 5 `{1: style}`.
 | An arrow | Its route and its head, two strokes drawn as held shapes are |
 | A sticky note | A sticky note of its size and color, with its words and what was written on it. On a whiteboard its words are a PDF clipping lying on it, since nothing is typed on a board yet |
 | A whiteboard | A whiteboard, the middle of what is on each board at ours, on its ground (*A whiteboard's ground*) and under the name somebody gave it. Its words are PDF clippings, since nothing is typed on a board yet |
+| A recording | A recording of the notebook or the whiteboard: its audio as it is, when it began, its name, and its words with their times and their language |
 | A whiteboard among pages | One page round everything on it, scaled down to fit the largest page |
 
 Our pens draw from samples and GoodNotes keeps curves, so an imported line
@@ -271,9 +297,19 @@ is not the same line to the last bit: it stays within an eighth of a point
 of GoodNotes', and the outside of a corner within a quarter
 (`TNTests/GoodNotesImportTests`).
 
-Not brought over: recordings, the handwriting search index, dashes (a
-dashed line comes in solid), a whiteboard's color, a sticky note's author, and
-an arrow's hold on a shape.
+**When a stroke was drawn** is known only for one drawn while recording, and
+then the stroke has that time, which is its place in the audio. A stroke's time is also its place in the page's order here, and the
+order comes first: a stroke that was sent to the front or the back since gets a
+time among those round it. As many as can keep theirs do, and of strokes from
+one moment each is a millisecond later than the one beneath it. What has no time of
+its own and lies beneath a stroke drawn in a recording is put before that
+recording began, where the order lets it be, and what lies over them all just
+before the import. How fast a stroke was drawn isn't kept, only when.
+
+Not brought over: the handwriting search index, dashes (a dashed line comes in
+solid), a whiteboard's color, a sticky note's author, an arrow's hold on a
+shape, and an outline somebody made, since ours is a PDF's own. A PDF's own
+outline comes in with the PDF.
 
 ## What the import says is different
 
@@ -284,8 +320,9 @@ the list in Settings says them (`TuberNotesApp/ImportDifferencesPage.swift`).
 |---|---|
 | `lines`, `pictures`, `text`, `things` | An element that couldn't be read, by its kind; `things` is one of a kind not listed here, and what is outside the largest page |
 | `papers` | A page whose paper is named and isn't in the file, or doesn't read |
-| `recordings` | A recording whose audio is in the file |
-| `changes` | A page with an event of a kind not listed here, 292 among them |
+| `recordings` | A recording whose audio isn't in the file or is no `.m4a`, or that doesn't say when it began or how long it is. One that was deleted is not counted |
+| `outline` | An entry of an outline somebody made |
+| `changes` | A page with an event of a kind not listed here |
 | `grounds`, `colors` | A board on a paper not known, and one whose color isn't white |
 | `sizes` | A board scaled down to fit, or a whiteboard's page among others |
 | `dashes`, `pencil` | A dashed line, solid here, and a pencil's, without its grain |

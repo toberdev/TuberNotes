@@ -9,7 +9,7 @@ import TNModel
 package struct ImportDifference: Codable, Sendable, Equatable {
     package enum Kind: String, Codable, Sendable, CaseIterable {
         // Not here.
-        case lines, pictures, text, things, papers, recordings
+        case lines, pictures, text, things, papers, recordings, outline
         // Here, and not the same.
         case changes, grounds, colors, sizes, dashes, pencil, links
         /// A board that was imported before boards kept their grid, and
@@ -19,7 +19,7 @@ package struct ImportDifference: Codable, Sendable, Equatable {
         /// Whether it is something the notebook is without.
         package var isMissing: Bool {
             switch self {
-            case .lines, .pictures, .text, .things, .papers, .recordings: true
+            case .lines, .pictures, .text, .things, .papers, .recordings, .outline: true
             case .changes, .grounds, .colors, .sizes, .dashes, .pencil, .links, .unaligned: false
             }
         }
@@ -116,6 +116,9 @@ package final class ImportDifferences {
         /// The notebooks looked at, so that importing the same backup again
         /// does not look at them again.
         var looked: [NotebookID] = []
+        /// Those of them looked at since recordings come in; nil for none.
+        /// The rest are looked at once more.
+        var heard: [NotebookID]?
     }
 
     /// A notebook on the list, where it is now.
@@ -161,8 +164,13 @@ package final class ImportDifferences {
         refusals = kept.refusals
     }
 
-    /// The notebooks an import has looked at.
-    func looked() async -> Set<NotebookID> { Set(await read().looked) }
+    /// The notebooks an import has looked at, for all that comes in now, and
+    /// those one only did before that and which aren't on the list: nothing
+    /// was to be said of them, or the person took them off.
+    func looked() async -> (whole: Set<NotebookID>, unlisted: Set<NotebookID>) {
+        let kept = await read(), whole = Set(kept.heard ?? [])
+        return (whole, Set(kept.looked).subtracting(whole).subtracting(kept.notebooks.map(\.id)))
+    }
 
     /// What an import found. A notebook or a file told of again is told of as
     /// it is now, and a file that came in after all is refused no longer.
@@ -173,7 +181,8 @@ package final class ImportDifferences {
             kept.notebooks += found.differing
             kept.refusals.removeAll { names.contains(Self.path($0)) }
             kept.refusals += found.refused
-            kept.looked = Array(Set(kept.looked).union(looked)).sorted { $0.raw.uuidString < $1.raw.uuidString }
+            func with(_ known: [NotebookID]) -> [NotebookID] { Set(known).union(looked).sorted { $0.raw.uuidString < $1.raw.uuidString } }
+            (kept.looked, kept.heard) = (with(kept.looked), with(kept.heard ?? []))
         }
     }
 

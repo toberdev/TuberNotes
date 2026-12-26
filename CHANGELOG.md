@@ -376,12 +376,13 @@ becomes the first release when one is cut.
   them. Fountain and brush strokes keep their changing width, a pencil's come
   in as a plain line, and typed text keeps its font, its links and the color
   behind it. A whiteboard comes in as a whiteboard; its typed text can be
-  moved there but not edited yet.
+  moved there but not edited yet. Recordings come in with their transcripts.
 - Bring everything over from GoodNotes at once. Back up GoodNotes to a
   single `.zip`, then share it to TuberNotes, or pick it in Settings, under
   Backup & sync. Every notebook lands in the folder it was in, and folders keep
   their colors. You can keep writing while it runs. If it stops, import the
-  same file again and it picks up where it left off.
+  same file again and it picks up where it left off. That also adds the
+  recordings to notebooks you imported before recordings came in.
 - See what's different in the notebooks you imported from GoodNotes. When an
   import ends, tap Show, or find it later in Settings under Backup & sync: each
   notebook with what came in differently or was left out, and each file that
