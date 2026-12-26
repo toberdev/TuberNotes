@@ -147,7 +147,7 @@ struct ToolWheelTests {
         withExtendedLifetime(open) {}
     }
 
-    @Test("It does not open under a stroke, goes when the tool changes another way, and squeezing again puts it away")
+    @Test("It does not open under a stroke, goes when the tool changes another way, and squeezing again opens another")
     func goes() async throws {
         let (scratch, editor, surface) = try await editor("wheel-goes")
         editor.select(.ink(.fountain))
@@ -163,15 +163,14 @@ struct ToolWheelTests {
         #expect(editor.wheel == nil && surface.wheelsClosed == 1)
 
         squeeze(editor, surface, picking: nil)
-        #expect(editor.wheel != nil)
+        let first = try #require(editor.wheel?.serial)
         squeeze(editor, surface, picking: nil)
-        #expect(editor.wheel == nil, "the same squeeze again")
+        let second = try #require(editor.wheel?.serial, "the same squeeze again")
+        #expect(second > first)
 
         // A double tap has nothing to hold it by.
         editor.perform(.wheel, system: .ignore, at: tip, setup: .test)
-        #expect(editor.wheel != nil)
-        editor.perform(.wheel, system: .ignore, at: tip, setup: .test)
-        #expect(editor.wheel == nil)
+        #expect((editor.wheel?.serial ?? 0) > second && surface.letGoes == 4)
         withExtendedLifetime(scratch) {}
     }
 

@@ -80,6 +80,38 @@ final class EditorFlowTests: HostingSuite {
         return Tab(editor: editor, notebook: notebook, runtime: runtime, canvas: try #require(runtime.canvases[page]), window: window)
     }
 
+    @Test("One wheel after another: each squeeze opens one where the tip is, whether or not the last still stands")
+    func squeezedAgainAndAgain() async throws {
+        try await create()
+        let tab = try await open()
+        let editor = tab.editor
+        editor.select(.ink(.fountain))
+        let setup = WheelSetup(options: .builtIn, hand: .right)
+        func squeeze(at tip: CGPoint) {
+            editor.pencilSqueezeBegan(writing: .lasso, effect: .wheel, system: .ignore, at: tip, setup: setup)
+            editor.pencilSqueezeEnded(writing: .lasso, effect: .wheel, system: .ignore, at: tip, setup: setup)
+        }
+        for tip in [CGPoint(x: 400, y: 500), CGPoint(x: 300, y: 600), CGPoint(x: 300, y: 600), CGPoint(x: 450, y: 450)] {
+            squeeze(at: tip)
+            #expect(editor.wheel?.ring.tip == tip && editor.wheel?.sight.isShown == true)
+            #expect(tab.runtime.wheel?.lean.ring == editor.wheel?.ring, "the one drawn is the one pointed into")
+        }
+        // A double tap's too, over one that stands and with none.
+        for tip in [CGPoint(x: 350, y: 550), CGPoint(x: 420, y: 520)] {
+            editor.perform(.wheel, system: .ignore, at: tip, setup: setup)
+            #expect(editor.wheel?.ring.tip == tip && tab.runtime.wheel?.lean.ring.tip == tip)
+        }
+        // And the last of them picks.
+        let wheel = try #require(editor.wheel)
+        editor.pencilSqueezeBegan(writing: .nothing, effect: .wheel, system: .ignore, at: wheel.ring.tip, setup: setup)
+        tab.runtime.wheel?.move(to: WheelRing.point(249, 70, from: wheel.ring.tip))
+        editor.pencilSqueezeEnded(writing: .nothing, effect: .wheel, system: .ignore, at: wheel.ring.tip, setup: setup)
+        #expect(editor.tool == editor.palette.eraserTool && editor.wheel == nil && tab.runtime.wheel == nil)
+        squeeze(at: wheel.ring.tip)
+        #expect(editor.wheel != nil, "and again after a pick")
+        _ = await tab.leave()
+    }
+
     @Test("The tool chosen on the bar reaches the live canvas, and each eraser mode the menu picks reaches it too")
     func theBarsToolReachesTheCanvas() async throws {
         try await create()

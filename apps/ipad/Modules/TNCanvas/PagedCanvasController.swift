@@ -1427,7 +1427,9 @@ package final class PagedCanvasController: UIViewController, CanvasSurface, Page
     // MARK: The wheel
 
     package func openWheel(_ ring: WheelRing) {
-        putWheelAway()
+        // One that stood gives way, and nothing is said of it: the editor holds
+        // the new one already, and would take the word for that one's.
+        closeWheel()
         // Under a sheet or a popover there is nothing to point into.
         guard !isTornDown, isViewLoaded, let window = view.window, window.rootViewController?.presentedViewController == nil else {
             reporter.wheelClosed()

@@ -1093,9 +1093,8 @@ package final class EditorViewModel {
     }
 
     @ObservationIgnored private var squeeze: Squeeze?
-    /// The wheel this squeeze opened, and whether one stood there before it:
-    /// squeezing again without a lean puts it away.
-    @ObservationIgnored private var squeezedWheel: (serial: UInt64, again: Bool)?
+    /// The wheel this squeeze opened.
+    @ObservationIgnored private var squeezedWheel: UInt64?
 
     private var isHoldingPen: Bool {
         if case .ink(let kind, _) = tool { kind.isPen && !isLaserOn } else { false }
@@ -1116,10 +1115,9 @@ package final class EditorViewModel {
         }
         squeezedWheel = nil
         guard effect.followed(system) == .wheel else { return }
-        let again = wheel != nil
         let opened = wheelsOpened
         openWheel(at: tip, setup)
-        if wheelsOpened != opened { squeezedWheel = (wheelsOpened, again) }
+        if wheelsOpened != opened { squeezedWheel = wheelsOpened }
     }
 
     package func pencilSqueezeEnded(
@@ -1156,15 +1154,14 @@ package final class EditorViewModel {
         }
         squeezedWheel = nil
         // Gone already if the tip or a finger touched beside it.
-        guard wheel?.serial == squeezed.serial else { return }
+        guard wheel?.serial == squeezed else { return }
         binding.surface.letGoOfWheel()
-        if squeezed.again, wheel?.serial == squeezed.serial { closeWheel() }
     }
 
     package func pencilSqueezeCancelled() {
         squeeze = squeeze == nil ? nil : .finished
         _ = binding.surface.setTemporaryTool(nil)
-        if let squeezed = squeezedWheel, wheel?.serial == squeezed.serial { closeWheel() }
+        if let squeezed = squeezedWheel, wheel?.serial == squeezed { closeWheel() }
         squeezedWheel = nil
     }
 
@@ -1194,14 +1191,9 @@ package final class EditorViewModel {
         case .panel(let panel):
             panelRequest = PanelRequest(panel: panel, serial: (panelRequest?.serial ?? 0) + 1)
         case .wheel:
-            // Nothing holds it, so it stands at once, and the same again
-            // puts it away.
-            if wheel != nil {
-                closeWheel()
-            } else {
-                openWheel(at: tip, setup)
-                binding.surface.letGoOfWheel()
-            }
+            // Nothing holds it, so it stands at once.
+            openWheel(at: tip, setup)
+            binding.surface.letGoOfWheel()
         }
     }
 

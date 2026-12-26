@@ -32,7 +32,8 @@ import UIKit
     /// whether it used the override.
     func setTemporaryTool(_ tool: CanvasTool?) -> Bool
     /// The wheel, held by the squeeze or the tip that opened it until it lets
-    /// go. Answered by `wheelMoved`, then `wheelPicked` or `wheelClosed`.
+    /// go. Answered by `wheelMoved`, then `wheelPicked` or `wheelClosed`. One
+    /// that stood goes, and that is not reported.
     func openWheel(_ ring: WheelRing)
     /// The squeeze that opened the wheel let go.
     func letGoOfWheel()

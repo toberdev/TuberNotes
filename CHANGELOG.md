@@ -910,6 +910,9 @@ becomes the first release when one is cut.
 
 ### Fixed
 
+- The tool wheel opens every time you squeeze or double-tap for it, also while
+  the last one is still up. Before, a second squeeze showed nothing, and what
+  was there took the Pencil's taps.
 - Search, covers, tasks and tags notice every change to a notebook, also one
   made on another iPad before your last edit here, and one made just after the
   iPad's clock was set back.
