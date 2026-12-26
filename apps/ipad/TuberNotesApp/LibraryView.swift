@@ -140,7 +140,7 @@ struct LibraryView: View {
             }
             .onChange(of: workspace.menuAsk) { _, ask in answer(ask) }
             .onAppear {
-                hero?.picture = { [weak workspace] path in
+                hero?.picture = { [weak workspace = workspace] path in
                     guard let workspace, let item = workspace.browser.glance?.item(at: path) else { return nil }
                     return workspace.library.coverAtOnce(of: item, setting: workspace.pages, themeIsDark: workspace.theme.invertsMix)
                 }
