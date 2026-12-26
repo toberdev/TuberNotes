@@ -36,9 +36,11 @@ final class CanvasSideTabs: NSObject {
         pan.addTarget(self, action: #selector(panned))
         pan.maximumNumberOfTouches = 1
         pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        view.touched = { [unowned self] tab, isHeld in report(tab, isHeld: isHeld) }
-        tags.touched = { [unowned self] tag in report(tag: tag) }
-        view.onTextSize = { [unowned self] in place(follows: false) }
+        // UIKit can hold a view past what it stood for, and tell it of a
+        // change as it leaves its window.
+        view.touched = { [weak self] tab, isHeld in self?.report(tab, isHeld: isHeld) }
+        tags.touched = { [weak self] tag in self?.report(tag: tag) }
+        view.onTextSize = { [weak self] in self?.place(follows: false) }
     }
 
     func putAway() {
