@@ -131,8 +131,10 @@ final class SettingsPresenterCoordinator {
         guard let host else { return }
         self.host = nil
         content = nil
-        if host.presentingViewController != nil, !host.isBeingDismissed {
-            host.dismiss(animated: true)
+        // By what presented it, which takes down what is up over it too: asked
+        // itself, a view controller takes down only that.
+        if let presenter = host.presentingViewController, !host.isBeingDismissed {
+            presenter.dismiss(animated: true)
         }
     }
 }

@@ -727,7 +727,11 @@ struct ExportOptionsSheet: View {
     sheet.popoverPresentationController?.sourceRect = arrow.isEmpty ? CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0) : view.bounds
     sheet.popoverPresentationController?.permittedArrowDirections = arrow
     sheet.completionWithItemsHandler = { _, isSent, _, _ in onDone(isSent) }
-    view.owningController?.present(sheet, animated: true)
+    // Over whatever was opened while the files were made: with something up
+    // already, a view controller presents nothing.
+    guard var top = view.owningController else { return onDone(false) }
+    while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+    top.present(sheet, animated: true)
 }
 
 /// The share sheet over Home, with the PDFs made for it. They are deleted once

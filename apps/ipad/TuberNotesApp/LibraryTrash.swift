@@ -11,7 +11,10 @@ import TNLibrary
 /// not save stays open, with the banner saying so, and its notebook stays
 /// out of the trash, since trashing it would close it with its pages lost.
 extension Workspace {
+    /// The choosing ends as it is asked, here and in the other actions on what
+    /// was chosen, so a second tap has nothing to do it to.
     func trash(_ paths: Set<String>) {
+        browser.endSelecting()
         changeLibrary { [self] in
             // In whichever window it is.
             for window in app.windows {

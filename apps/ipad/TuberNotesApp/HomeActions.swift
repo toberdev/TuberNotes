@@ -6,6 +6,7 @@ import TNLibrary
 extension Workspace {
     /// Into `folder`, said where it can't be seen, with the way back.
     func move(_ paths: Set<String>, toFolder folder: String) {
+        browser.endSelecting()
         changeLibrary { [self] in
             let moved = await browser.move(paths, toFolder: folder)
             guard !moved.isEmpty else { return }
@@ -16,12 +17,14 @@ extension Workspace {
     /// Copies of the notebooks at `paths`. One that is open is copied as it
     /// is now, words still being typed in it among them.
     func duplicate(_ paths: Set<String>) {
+        browser.endSelecting()
         for tab in app.tabs where paths.contains(tab.path) { tab.editor.commitTextEditing() }
         changeLibrary { [browser] in await browser.duplicate(paths) }
     }
 
     /// Out of the trash, each back in the folder it was in, which is said.
     func restore(_ entries: [TrashEntry]) {
+        browser.endSelecting()
         changeLibrary { [self] in
             let back = await browser.recover(entries)
             if !back.isEmpty { tell(HomeNotice.restored(back)) }

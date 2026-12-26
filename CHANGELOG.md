@@ -921,8 +921,22 @@ becomes the first release when one is cut.
   Undo takes back what you just wrote. Opening Writing on a second page no
   longer leaves the first one refusing ink, and only one page has something
   selected at a time.
+- A photo that is slow to load goes where you asked for it, also when you turn
+  the page or open the photo picker for something else meanwhile.
+- Settings closes when you open a notebook from a widget or a search, also with
+  a question up over it.
+- Sharing notebooks from Home shows the share sheet when the files are ready,
+  whatever you opened meanwhile.
+- Tapping Duplicate, Move to Trash or Restore twice on Home does it once.
+- Updating a notebook that changed on another iPad leaves you where you went
+  meanwhile.
+- “Discard and close” only shows beside the message about that notebook.
 - My notes load when you fold them away and open them again quickly.
+- The size of a new table is no longer asked for in another notebook, New's menu
+  goes when a notebook opens, and Save makes one template, however often you
+  tap it.
 - The eraser stays in your hand when a fill lands just after you pick it up.
+- The Ask pane goes back to its place when the system interrupts your drag.
 - Search, covers, tasks and tags notice every change to a notebook, also one
   made on another iPad before your last edit here, and one made just after the
   iPad's clock was set back.

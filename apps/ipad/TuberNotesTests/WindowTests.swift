@@ -65,6 +65,77 @@ struct WindowTests {
         return content.ink.strokes.count
     }
 
+    // MARK: Asked for twice, or on the way out
+
+    @Test("Settings goes with whatever is up over it")
+    func settingsGoesWithWhatIsOverIt() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), root = UIViewController(), anchor = SettingsAnchor()
+        window.windowLevel = .alert + 1
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        root.addChild(anchor)
+        root.view.addSubview(anchor.view)
+        anchor.didMove(toParent: root)
+        let coordinator = SettingsPresenterCoordinator()
+        coordinator.anchor = anchor
+        for _ in 0..<2 {
+            coordinator.wanted = true
+            coordinator.content = AnyView(Color.clear)
+            coordinator.presentIfWanted()
+            let host = try #require(coordinator.host)
+            try await waitUntil { root.presentedViewController === host && !host.isBeingPresented }
+            let alert = UIAlertController(title: "Disconnect?", message: nil, preferredStyle: .alert)
+            host.present(alert, animated: false)
+            try await waitUntil { host.presentedViewController === alert && !alert.isBeingPresented }
+            coordinator.wanted = false
+            coordinator.dismissIfPresented()
+            try await waitUntil(.seconds(5)) { root.presentedViewController == nil }
+        }
+    }
+
+    @Test("Taking another iPad's changes doesn't bring back a notebook that was left meanwhile, and does one that wasn't")
+    func updatingLeavesYouWhereYouWent() async throws {
+        try await withWindows { window, _, folder in
+            let one = try await notebook("One", in: window.app, folder), two = try await notebook("Two", in: window.app, folder)
+            _ = try await open(one, in: window)
+            _ = try await open(two, in: window)
+            await window.update(tabID: two.id)
+            #expect(window.activeTabID == two.id && window.tabs.map(\.id) == [one.id, two.id])
+            let updating = Task { await window.update(tabID: two.id) }
+            // Each turn of the main actor: it may all be over within a poll's.
+            while window.activeTabID == two.id { await Task.yield() }
+            window.activeTabID = nil
+            await updating.value
+            #expect(window.tabs.contains { $0.id == two.id })
+            #expect(window.activeTabID == nil)
+        }
+    }
+
+    @Test("The size of a table stops being asked for as its notebook leaves the front")
+    func tablePickerStaysWithItsNotebook() async throws {
+        try await withWindows { window, _, folder in
+            let one = try await notebook("One", in: window.app, folder), two = try await notebook("Two", in: window.app, folder)
+            _ = try await open(one, in: window)
+            window.isPickingTable = true
+            _ = try await open(two, in: window)
+            #expect(!window.isPickingTable)
+        }
+    }
+
+    @Test("Discard and close goes with the words it was offered beside")
+    func discardGoesWithItsWords() async throws {
+        try await withWindows { window, _, folder in
+            let one = try await notebook("One", in: window.app, folder)
+            _ = try await open(one, in: window)
+            window.offerToDiscard(try #require(window.tabs.first))
+            #expect(window.discardableTabID == one.id)
+            window.banner = "That photo couldn't be read."
+            #expect(window.discardableTabID == nil)
+        }
+    }
+
     // MARK: Off the screen
 
     @Test("Notebooks on no screen let their pages go, with what was written in them saved, and have them again when they are come to")

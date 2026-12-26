@@ -140,6 +140,7 @@ extension Workspace {
     func deleteForGood(_ entries: [TrashEntry]) {
         Task {
             guard await mayDelete(entries) else { return }
+            browser.endSelecting()
             changeLibrary { [browser] in await browser.deletePermanently(entries) }
         }
     }
@@ -147,6 +148,7 @@ extension Workspace {
     func emptyTrash() {
         Task {
             guard await mayDelete(browser.trash) else { return }
+            browser.endSelecting()
             changeLibrary { [browser] in await browser.emptyTrash() }
         }
     }

@@ -174,7 +174,7 @@ struct AskStage<Page: View>: View {
             canDock: AskLayout.canDock(in: size.width),
             keyboardInset: max(0, rect.maxY - (size.height - keyboard)),
             footInset: isFloating ? 0 : safeArea.bottom,
-            move: isFloating ? AskPane.Move(changed: { carry($0, layout: layout, size: size) }, ended: { settle($0, layout: layout, size: size) }) : nil
+            move: isFloating ? AskPane.Move(changed: { carry($0, layout: layout, size: size) }, ended: { settle($0, layout: layout, size: size) }, over: putBack) : nil
         )
         // Laid out at the card's width in both places, the column's extra
         // width a margin either side, so the morph moves the frame, the
@@ -207,6 +207,17 @@ struct AskStage<Page: View>: View {
         guard over != isOverDock else { return }
         withAnimation(MacaronCurve.motion(over ? MacaronCurve.arrive : MacaronCurve.leave, reduced: reduceMotion)) {
             isOverDock = over
+        }
+    }
+
+    /// A drag the system took is never let go of: the pane is back where it
+    /// was, and the dock's outline gone. After one that was, there is nothing
+    /// to put back.
+    private func putBack() {
+        guard drag != .zero || isOverDock else { return }
+        withAnimation(MacaronCurve.motion(MacaronCurve.leave, reduced: reduceMotion)) {
+            isOverDock = false
+            drag = .zero
         }
     }
 

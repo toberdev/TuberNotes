@@ -354,7 +354,7 @@ package final class LibraryBrowser {
     }
 
     /// `work` on every one of `things`, with the ones that refused said
-    /// together, and the choosing over. Not `perform`, which stops at the
+    /// together. Not `perform`, which stops at the
     /// first refusal with the earlier ones already done: hauling a selection
     /// with one name the folder already has is the ordinary gesture.
     private func each<Thing: Sendable>(_ things: [Thing], _ work: (Thing) async throws(LibraryError) -> Void) async {
@@ -363,7 +363,6 @@ package final class LibraryBrowser {
             do { try await work(thing) } catch { refusals.append(error.description) }
         }
         refusal = refusals.isEmpty ? nil : refusals.joined(separator: " ")
-        selection = nil
         await reload()
     }
 

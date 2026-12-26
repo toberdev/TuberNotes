@@ -349,7 +349,11 @@ struct AskPane: View {
     struct Move {
         let changed: (DragGesture.Value) -> Void
         let ended: (DragGesture.Value) -> Void
+        /// It is over, let go of or taken by the system, which says no more.
+        let over: () -> Void
     }
+
+    @GestureState private var isCarried = false
 
     /// The pane's own coordinates, which a question flies through on its
     /// way from the composer to its bubble.
@@ -492,10 +496,12 @@ struct AskPane: View {
         .contentShape(.rect)
         .gesture(
             DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                .updating($isCarried) { _, isCarried, _ in isCarried = true }
                 .onChanged { move?.changed($0) }
                 .onEnded { move?.ended($0) },
             isEnabled: move != nil
         )
+        .onChange(of: isCarried) { _, isCarried in if !isCarried { move?.over() } }
     }
 }
 

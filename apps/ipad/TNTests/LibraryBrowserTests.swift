@@ -348,10 +348,11 @@ struct LibraryBrowserTests {
 
         browser.beginSelecting()
         for item in browser.displayed where item.kind == .notebook { browser.toggleSelected(item) }
-        await browser.move(try #require(browser.selection), toFolder: "Done")
+        let chosen = try #require(browser.selection)
+        browser.endSelecting()
+        await browser.move(chosen, toFolder: "Done")
 
         #expect(browser.refusal == nil)
-        #expect(browser.selection == nil)
         #expect(browser.displayed.map(\.name) == ["Done"])
         #expect(try await browser.library.store.list(folder: "Done").map(\.name) == ["One", "Two"])
     }

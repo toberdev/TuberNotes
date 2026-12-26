@@ -1,5 +1,6 @@
 import Foundation
 import PDFKit
+import SwiftUI
 import Testing
 @testable import TNEditor
 @testable import TNLibrary
@@ -50,6 +51,55 @@ struct HomeActionsTests {
             workspace.move([biology + "/One.tubernotes"], toFolder: biology)
             try await waitUntil { workspace.notice == nil }
             #expect(workspace.banner == nil)
+        }
+    }
+
+    @Test("What is done to the things chosen ends the choosing at once, so a second tap has nothing to do it to")
+    func actingEndsTheChoosing() async throws {
+        try await withWorkspace { workspace, home in
+            let store = workspace.library.store
+            let one = try await store.createNotebook(named: "One", in: home)
+            @MainActor func choose() throws -> Set<String> {
+                workspace.browser.beginSelecting()
+                workspace.browser.toggleSelected(one)
+                return try #require(workspace.browser.selection)
+            }
+            workspace.duplicate(try choose())
+            #expect(workspace.browser.selection == nil)
+            for _ in 0..<100 where try await names(in: home, workspace).count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(try await names(in: home, workspace).count == 2)
+            workspace.trash(try choose())
+            #expect(workspace.browser.selection == nil)
+            // Choosing begun again while that is done is left alone.
+            workspace.browser.beginSelecting()
+            try await waitUntil { workspace.notice != nil }
+            #expect(workspace.browser.selection == [])
+            workspace.browser.endSelecting()
+            // Out of the trash again, which is every test's.
+            workspace.undoNotice()
+            for _ in 0..<100 where try await names(in: home, workspace).count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        }
+    }
+
+    @Test("The share sheet comes up over whatever was opened meanwhile")
+    func sharingOverSomething() async throws {
+        try await withWorkspace { workspace, home in
+            let one = try await workspace.library.store.createNotebook(named: "One", in: home).relativePath
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            let root = UIHostingController(rootView: Color.clear.modifier(SharesNotebooks()).environment(workspace))
+            window.windowLevel = .alert + 1
+            window.rootViewController = root
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            let over = UIViewController()
+            root.present(over, animated: false)
+            try await waitUntil { root.presentedViewController === over && !over.isBeingPresented }
+            workspace.share([one])
+            try await waitUntil { workspace.shared != nil }
+            try await waitUntil(.seconds(5)) { over.presentedViewController is UIActivityViewController }
+            root.dismiss(animated: false)
+            workspace.closeShared()
         }
     }
 

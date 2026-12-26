@@ -136,7 +136,7 @@ struct LibraryView: View {
             }
             // A notebook just put down may have a task it did not.
             .onChange(of: workspace.activeTabID == nil, initial: true) { _, isShown in
-                if isShown { workspace.tasks.reload() }
+                if isShown { workspace.tasks.reload() } else { isNewMenuShown = false }
             }
             .onChange(of: workspace.menuAsk) { _, ask in answer(ask) }
             .onAppear {

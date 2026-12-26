@@ -490,7 +490,10 @@ struct EditorView: View {
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             photoItems = []
-            Task { await importPhotos(items) }
+            // Now: they may take a while to come down, and by then the picker
+            // may be up for something else, or another page be read.
+            let destination = photoDestination, page = editor.currentPageID
+            Task { await importPhotos(items, to: destination, on: page) }
         }
         .fileImporter(isPresented: $isPickingPDF, allowedContentTypes: [.pdf] + ImportReader.office, allowsMultipleSelection: false) { result in
             Task { await importPDF(result) }
@@ -1184,7 +1187,7 @@ struct EditorView: View {
 
     // MARK: Imports
 
-    private func importPhotos(_ items: [PhotosPickerItem]) async {
+    private func importPhotos(_ items: [PhotosPickerItem], to destination: PhotoDestination, on page: PageID) async {
         var photos: [Data] = []
         // Those that can be read come in, whatever became of the others.
         let refusal = items.count == 1 ? "That photo couldn't be read." : "Some photos couldn't be read."
@@ -1196,9 +1199,9 @@ struct EditorView: View {
             }
         }
         guard let first = photos.first else { return }
-        switch photoDestination {
-        case .layerOnCurrentPage: await editor.importImages(photos)
-        case .paperForCurrentPage: await editor.setPaper(photo: first)
+        switch destination {
+        case .layerOnCurrentPage: await editor.importImages(photos, on: page)
+        case .paperForCurrentPage: await editor.setPaper(photo: first, on: page)
         case .newPage(let place): await editor.addPages(place, photos: photos)
         }
     }

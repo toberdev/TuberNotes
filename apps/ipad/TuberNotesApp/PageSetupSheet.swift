@@ -195,6 +195,7 @@ struct TemplateSheet: View {
     @State private var image: PhotosPickerItem?
     @State private var isPickingPDF = false
     @State private var problem: String?
+    @State private var isSaving = false
 
     private enum Stage { case picker, customizing, keeping }
 
@@ -371,8 +372,11 @@ struct TemplateSheet: View {
     }
 
     private func save() {
+        guard !isSaving else { return }
+        isSaving = true
         let draft = draft
         Task {
+            defer { isSaving = false }
             guard let saved = await workspace.app.keep(draft) else { return }
             choose(saved)
             stage = .picker
@@ -962,6 +966,7 @@ struct SaveTemplateSheet: View {
     @State private var draft: TemplateDraft
     @State private var art: TemplateArt?
     @State private var problem: String?
+    @State private var isSaving = false
     private let opened: TemplateDraft
 
     init(editor: EditorViewModel, draft: TemplateDraft) {
@@ -998,8 +1003,11 @@ struct SaveTemplateSheet: View {
     }
 
     private func save() {
+        guard !isSaving else { return }
+        isSaving = true
         let draft = draft
         Task {
+            defer { isSaving = false }
             guard await workspace.app.keep(draft) != nil else { return }
             dismiss()
         }

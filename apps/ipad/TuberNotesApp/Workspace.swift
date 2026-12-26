@@ -94,6 +94,7 @@ final class Workspace: Identifiable {
         didSet {
             guard activeTabID != oldValue else { return }
             notice = nil
+            isPickingTable = false
             app.frontsChanged()
             cameToFront()
             remember()
@@ -202,7 +203,10 @@ final class Workspace: Identifiable {
     var toolbarSlot = LaunchScene.current.toolbar ?? .top
 
     /// The refusal surface Part 7 names: one line, dismissible.
-    var banner: String?
+    /// The offer to discard is about its own words, and goes with them.
+    var banner: String? {
+        didSet { if banner != oldValue { discardableTabID = nil } }
+    }
     /// The banner that has the list of what came in differently behind it,
     /// for as long as that is the one up.
     private(set) var differencesBanner: String?
@@ -1270,6 +1274,10 @@ final class Workspace: Identifiable {
         return tabs.first { $0.id == activeTabID }
     }
 
+    /// What was in front as the last notebook came up, for `update`, which puts
+    /// it back.
+    @ObservationIgnored private var frontBeforeOpening: NotebookID?
+
     /// The editor it opened or focused, or nil when the open failed or the
     /// tab that holds it is not built yet. A notebook open in another window is
     /// brought to the front there.
@@ -1317,6 +1325,7 @@ final class Workspace: Identifiable {
             if let shot = LaunchScene.current.askSelection { askSelectionForScreenshot(shot, tab.ask, on: tab.editor) }
             if let shot = LaunchScene.current.inkTools { InkToolsShots.pose(shot, on: tab.editor, in: self) }
             #endif
+            frontBeforeOpening = activeTabID
             activeTabID = tab.id
             return tab.editor
         case .failed(let error):
@@ -1398,9 +1407,13 @@ final class Workspace: Identifiable {
             // The tab stays open, because closing it would be the one way to
             // lose the pages that did not land.
             if let next, activeTabID == next { activeTabID = tabID }
-            banner = "Couldn't save \(tab.name); retry, or discard the unsaved pages."
-            discardableTabID = tabID
+            offerToDiscard(tab)
         }
+    }
+
+    func offerToDiscard(_ tab: Tab) {
+        banner = "Couldn't save \(tab.name); retry, or discard the unsaved pages."
+        discardableTabID = tab.id
     }
 
     /// The one after it, or before it when it is the last. Not one that is
@@ -1451,7 +1464,7 @@ final class Workspace: Identifiable {
     func update(tabID: NotebookID) async {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
         let ask = tabs[index].ask
-        let front = activeTabID
+        let front = activeTabID, left = front == tabID ? neighbor(of: tabID) : front
         // Closed and opened by the app, not left by its owner.
         let wasOpen = library.locks.isOpen(tabID)
         // The other screen is black while it is away.
@@ -1463,12 +1476,14 @@ final class Workspace: Identifiable {
         await cloud.syncNow()
         guard case .live(let path) = library.identities.resolve(tabID) else { return }
         if wasOpen { library.locks.open(tabID) }
+        frontBeforeOpening = activeTabID
         await open(path: path, name: LibraryStore.displayName(ofPath: path))
         guard let at = tabs.firstIndex(where: { $0.id == tabID }) else { return }
         let tab = tabs.remove(at: at)
         tab.ask.takeUp(ask)
         tabs.insert(tab, at: min(index, tabs.count))
-        activeTabID = front
+        // Where its owner went while it was away is where they stay.
+        activeTabID = frontBeforeOpening == left ? front : frontBeforeOpening
     }
 
     // MARK: Links
