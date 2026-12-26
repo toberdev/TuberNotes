@@ -162,9 +162,10 @@ of four. A step of 0 begins a line at the next point. A step of 1 goes on
 by the next curve, a quadratic: its control, then its end. A stroke with
 part of it erased has a step of 0 for each part. The last array is the
 dashes, empty for a solid line: how long the line is drawn, then how long it is
-left out, each a float in eight bytes, whatever the layout says. In the twelve
-dashed lines seen, dashes are three widths and four, and dots nothing and two,
-drawn with round ends. An older layout is the same without them,
+left out, each a float in eight bytes, whatever the layout says. In the 234
+dashed lines seen, 178 are dashes of three widths and four and 56 dots of nothing
+and two, drawn with round ends, which are ours (`Docs/Pens/behavior.md`, section 10).
+None is a highlighter's or of more than one width. An older layout is the same without them,
 `vuA(v)A(S(uu))A(S(uuuu))`.
 
 **A line whose width changes,** a fountain pen's or a brush's, has the
@@ -306,8 +307,7 @@ its own and lies beneath a stroke drawn in a recording is put before that
 recording began, where the order lets it be, and what lies over them all just
 before the import. How fast a stroke was drawn isn't kept, only when.
 
-Not brought over: the handwriting search index, dashes (a dashed line comes in
-solid), a whiteboard's color, a sticky note's author, an arrow's hold on a
+Not brought over: the handwriting search index, a whiteboard's color, a sticky note's author, an arrow's hold on a
 shape, and an outline somebody made, since ours is a PDF's own. A PDF's own
 outline comes in with the PDF.
 
@@ -325,7 +325,7 @@ the list in Settings says them (`TuberNotesApp/ImportDifferencesPage.swift`).
 | `changes` | A page with an event of a kind not listed here |
 | `grounds`, `colors` | A board on a paper not known, and one whose color isn't white |
 | `sizes` | A board scaled down to fit, or a whiteboard's page among others |
-| `dashes`, `pencil` | A dashed line, solid here, and a pencil's, without its grain |
+| `dashes`, `pencil` | A dashed line in a notebook an import brought in before there were dashed lines here, which is solid, and a pencil's, without its grain |
 | `links` | A link to somewhere in GoodNotes |
 | `unaligned` | A board from before boards kept their grid whose ground was left as it is: its writing was all turned or resized since, or the whiteboard is open to read only |
 
@@ -355,7 +355,7 @@ zip's 64-bit fields. The reader is `Modules/TNFormat/GoodNotesBackup.swift`.
 | A turned page | A turned page, what is on it kept as it lay before. One with typed text or a link on it is a page of the shape it has now, since ours stay upright on a turned page and GoodNotes turns all of it |
 | A PDF page as paper | The same PDF page |
 | A paper of ours, or a picture as paper | A PDF page of it, and a template's lines as lines |
-| A pen's stroke | A stroke in its color as a light page shows it, of one width or of the widths our engine drew. A held shape too: its line, not a shape to pull at |
+| A pen's stroke | A stroke in its color as a light page shows it, of one width or of the widths our engine drew. A dashed line of one width goes as GoodNotes' own dashes, and one whose width changes as a line for each dash. A held shape too: its line, not a shape to pull at |
 | The highlighter | The highlighter, at our highlighter's opacity |
 | A fill | A picture of it, beneath the lines round it: a page of a PDF, so its edge stays sharp. The one fill GoodNotes is known to keep is a drawn and held shape's (kind 9), and none was seen with an outline of many points, or with a hole |
 | A stroke with part erased | A stroke for each part that is left |

@@ -61,6 +61,11 @@ typedef struct {
     uint16_t roll;
 } InkPoint;
 
+// How a stroke's line is drawn along its length (src/dash.rs).
+#define INK_LINE_SOLID 0u
+#define INK_LINE_DASHED 1u
+#define INK_LINE_DOTTED 2u
+
 typedef struct {
     uint32_t kind;
     uint32_t version;
@@ -70,6 +75,7 @@ typedef struct {
     uint16_t pressure_sensitivity;
     uint16_t tip_flatness;
     uint16_t stabilization;
+    uint32_t line;                 // INK_LINE_*
 } InkBrush;
 
 typedef struct {

@@ -38,7 +38,7 @@ struct ImportedLibraryTests {
         )
         #expect(try schema(of: scratch) == 8)
         let library = Library(store: try LibraryStore(base: scratch.root)), space = library.store.space
-        #expect(try schema(of: scratch) == 9)
+        #expect(try schema(of: scratch) == 10)
         let tree = try await library.store.listTree(under: "")
         #expect(Set(tree.map(\.relativePath)) == ["GoodNotes", "GoodNotes/Maps", Imported.board, Imported.cells])
         let id = try #require(tree.first { $0.relativePath == Imported.board }?.notebookID)

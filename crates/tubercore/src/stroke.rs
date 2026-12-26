@@ -9,7 +9,7 @@
 use crate::average::{Moment, TOO_CLOSE, close_in_time, mean_of_newest, within_stretch};
 use crate::curve::Curve;
 use crate::geometry::{InkKnot, InkVertex, distance};
-use crate::mesh::carry_on;
+use crate::dash::Walk;
 use crate::pen::{FEWEST_AVERAGED, InkPenStyle, Smoothing, Version};
 use crate::record::{InkPoint, POSITION_UNITS, TIME_UNITS};
 use std::f64::consts::TAU;
@@ -105,8 +105,8 @@ pub struct InkStroke {
     /// The first disc has settled, and so many of the curve's pieces.
     begun: bool,
     settled_pieces: usize,
-    /// The last settled disc.
-    settled_end: Option<InkKnot>,
+    /// Where the settled ink ends, for what comes to go on from.
+    settled_end: Walk,
     settled: Vec<InkVertex>,
     moving: Vec<InkVertex>,
     /// Something came since the triangles were last made.
@@ -140,7 +140,7 @@ impl InkStroke {
             along: Vec::new(),
             begun: false,
             settled_pieces: 0,
-            settled_end: None,
+            settled_end: Walk::new(style.line, style.width),
             settled: Vec::new(),
             moving: Vec::new(),
             stale: false,
@@ -553,11 +553,11 @@ impl InkStroke {
         self.moving.clear();
         let mut end = self.settled_end;
         if !self.begun {
-            carry_on(&mut end, self.line[0], &mut self.moving);
+            end.draw(self.line[0], &mut self.moving);
         }
         for piece in self.settled_pieces..self.curve.pieces(self.line.len()) {
             self.curve.piece(&self.line, piece, |disc| {
-                carry_on(&mut end, disc, &mut self.moving)
+                end.draw(disc, &mut self.moving)
             });
         }
     }
@@ -602,12 +602,12 @@ impl InkStroke {
 
     fn settle_first_disc(&mut self) {
         self.begun = true;
-        carry_on(&mut self.settled_end, self.line[0], &mut self.settled);
+        self.settled_end.draw(self.line[0], &mut self.settled);
     }
 
     fn settle_piece(&mut self) {
         self.curve.piece(&self.line, self.settled_pieces, |disc| {
-            carry_on(&mut self.settled_end, disc, &mut self.settled)
+            self.settled_end.draw(disc, &mut self.settled)
         });
         self.settled_pieces += 1;
     }

@@ -179,9 +179,18 @@ struct GoodNotesBackupTests {
         #expect(try await library.store.space.loadWhiteboard(id).boards.map(\.ground) == [wanted[0].ground])
     }
 
-    /// A notebook with `dashes` dashed lines on its second page.
-    private func dashed(_ dashes: Int) -> Data {
-        GoodNotesFixture(pages: [.init(order: "a"), .init(order: "b", elements: (0..<dashes).map { row in
+    /// A notebook with `count` of a pencil's lines on its second page, which
+    /// come in without their grain.
+    private func pencilled(_ count: Int) -> Data {
+        GoodNotesFixture(pages: [.init(order: "a"), .init(order: "b", elements: (0..<count).map { row in
+            GoodNotesFixture.pencil(from: (110, 110 + 20 * Double(row)), to: (330, 110 + 20 * Double(row)), width: 4, depth: UInt64(row + 1))
+        })]).data
+    }
+
+    /// One with a dashed line, which an import from before there were dashed
+    /// lines here brought in solid.
+    private func dashed(_ count: Int) -> Data {
+        GoodNotesFixture(pages: [.init(order: "a"), .init(order: "b", elements: (0..<count).map { row in
             GoodNotesFixture.stroke(from: (110, 110 + 20 * Double(row)), [(control: (220.0, 110.0), end: (330.0, 110.0))], depth: UInt64(row + 1), dashes: [10, 14])
         })]).data
     }
@@ -190,7 +199,7 @@ struct GoodNotesBackupTests {
     func listed() async throws {
         let (scratch, library) = try makeLibrary()
         defer { withExtendedLifetime(scratch) {} }
-        let files = [("A/One.goodnotes", dashed(2)), ("A/Two.goodnotes", Data("no".utf8)), ("Three.goodnotes", dashed(1)), ("Four.goodnotes", notebook)]
+        let files = [("A/One.goodnotes", pencilled(2)), ("A/Two.goodnotes", Data("no".utf8)), ("Three.goodnotes", pencilled(1)), ("Four.goodnotes", notebook)]
         let made = try await library.importGoodNotesBackup(try GoodNotesBackup(ByteSource(zip(files))), named: "Backup", in: "") { _ in }
         #expect(made.made == 3 && made.findings.looked.count == 3)
         #expect(library.importDifferences.count == 3)
@@ -204,7 +213,7 @@ struct GoodNotesBackupTests {
         #expect(Set(list.listed.map(\.item.relativePath)) == ["Backup/A/Uno.tubernotes", "Three.tubernotes"])
         let one = try #require(list.listed.first { $0.item.name == "Uno" })
         let pages = try await next.store.notebookStore(at: one.item.relativePath).load().index.pageIDs
-        #expect(one.notebook.differences == [ImportDifference(.dashes, 2, on: pages[1])])
+        #expect(one.notebook.differences == [ImportDifference(.pencil, 2, on: pages[1])])
         #expect(list.refusals.map(\.name) == ["Two"] && list.refusals.map(\.folder) == ["Backup/A"])
         #expect(list.refusals.first?.reason == "\(LibraryError.goodNotes(.notGoodNotes))")
 
@@ -255,6 +264,7 @@ struct GoodNotesBackupTests {
         func lecture(_ starts: [Double]) -> Data {
             var fixture = GoodNotesFixture(pages: [.init(order: "a", elements: [
                 GoodNotesFixture.stroke(id: "S", from: (110, 110), [(control: (220.0, 110.0), end: (330.0, 110.0))], depth: 1, dashes: [10, 14]),
+                GoodNotesFixture.pencil(from: (110, 150), to: (330, 150), width: 4, depth: 2),
             ])])
             fixture.attachments = ["one": GoodNotesFixture.audio(1), "two": GoodNotesFixture.audio(2)]
             fixture.extraEvents = Swift.zip(starts, ["one", "two"]).map { GoodNotesFixture.recording(attachment: $1, began: $0, drawn: [("S", 3)]) }
@@ -283,7 +293,7 @@ struct GoodNotesBackupTests {
         }
         #expect(try await now.recordings(of: ids[2]).recordings.isEmpty)
         #expect(next.importDifferences.listed.map(\.id) == [ids[0]], "what was taken off stays off")
-        #expect(next.importDifferences.listed.first?.notebook.differences.map(\.kind) == [.dashes])
+        #expect(next.importDifferences.listed.first?.notebook.differences.map(\.kind) == [.dashes, .pencil])
         #expect(try await next.importGoodNotesBackup(backup([1_789_000_000_000, 1_789_000_900_000]), named: "Backup", in: "") { _ in }.findings == ImportFindings())
 
         // One deleted since, and the list lost.

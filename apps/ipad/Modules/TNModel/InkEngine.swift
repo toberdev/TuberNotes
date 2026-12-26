@@ -164,8 +164,18 @@ package enum InkEngine {
             tip_sharpness: pen.tipSharpness,
             pressure_sensitivity: pen.pressureSensitivity,
             tip_flatness: pen.tipFlatness,
-            stabilization: pen.stabilization
+            stabilization: pen.stabilization,
+            line: number(of: pen.line)
         )
+    }
+
+    /// The engine's number for a line, which is the page's.
+    private static func number(of line: LineLook) -> UInt32 {
+        switch line {
+        case .solid: UInt32(INK_LINE_SOLID)
+        case .dashed: UInt32(INK_LINE_DASHED)
+        case .dotted: UInt32(INK_LINE_DOTTED)
+        }
     }
 
     // MARK: Shapes
@@ -398,7 +408,8 @@ package enum InkEngine {
         for index in 0..<count {
             let record = ink_page_reader_stroke(reader, index)
             let rgba = record.brush.rgba
-            guard let kind = PenKind(rawValue: record.brush.kind) else { return .failure(.badBrush) }
+            guard let kind = PenKind(rawValue: record.brush.kind), let line = LineLook.allCases.first(where: { number(of: $0) == record.brush.line })
+            else { return .failure(.badBrush) }
             let pen = Pen(
                 kind: kind,
                 color: RGBA8(red: UInt8(rgba >> 24), green: UInt8(rgba >> 16 & 0xFF), blue: UInt8(rgba >> 8 & 0xFF), alpha: UInt8(rgba & 0xFF)),
@@ -406,7 +417,8 @@ package enum InkEngine {
                 tipSharpness: record.brush.tip_sharpness,
                 pressureSensitivity: record.brush.pressure_sensitivity,
                 tipFlatness: record.brush.tip_flatness,
-                stabilization: record.brush.stabilization
+                stabilization: record.brush.stabilization,
+                line: line
             )
             let samples = (0..<record.point_count).map { i in
                 let p = record.points[i]

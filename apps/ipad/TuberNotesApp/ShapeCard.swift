@@ -150,8 +150,8 @@ private struct Slash: Shape {
     }
 }
 
-/// A border's line, as the page draws it.
-private struct LineSample: View {
+/// A border's line or a pen's, as the page draws a border.
+struct LineSample: View {
     let look: LineLook
 
     var body: some View {

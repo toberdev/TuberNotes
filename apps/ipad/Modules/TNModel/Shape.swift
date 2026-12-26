@@ -133,7 +133,7 @@ extension KeyedDecodingContainer {
     }
 }
 
-/// How a border or an arrow is drawn.
+/// How a border, an arrow or a pen's line is drawn.
 package enum LineLook: String, Codable, Sendable, CaseIterable {
     case solid, dashed, dotted
 

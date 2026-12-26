@@ -39,6 +39,7 @@ fn any_pen(dice: &mut Dice, version: u32) -> InkBrush {
     InkBrush {
         kind,
         width_um: pen(kind, version).width_um,
+        line: dice.below(3) as u32,
         ..brush
     }
 }
@@ -208,7 +209,8 @@ fn the_moving_list_stays_short_however_long_the_stroke() {
 #[test]
 fn the_live_line_ends_on_the_newest_sample() {
     for seed in 0..60 {
-        let brush = any_pen(&mut Dice(seed), 2 + seed as u32 % 3);
+        // A dashed line's may be in a gap.
+        let brush = InkBrush { line: 0, ..any_pen(&mut Dice(seed), 2 + seed as u32 % 3) };
         let mut stroke = begin(brush);
         for &sample in &wander(seed, 120) {
             stroke.add(&[sample]);

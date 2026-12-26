@@ -51,9 +51,9 @@ fn structs_are_laid_out_as_in_c() {
         (
             size_of::<InkBrush>(),
             offset_of!(InkBrush, width_um),
-            offset_of!(InkBrush, stabilization)
+            offset_of!(InkBrush, line)
         ),
-        (24, 12, 22)
+        (28, 12, 24)
     );
 }
 

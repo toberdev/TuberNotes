@@ -357,7 +357,8 @@ private struct FillPreview: View {
 /// off it: a pen's or the highlighter's thickness
 /// in millimetres, an eraser's size in points across. Let go, the width is
 /// that size for every tool sharing its set, and the tool in hand, which
-/// sits on it, takes it.
+/// sits on it, takes it. Under a pen's or the highlighter's is how that
+/// width's line is drawn: solid, dashed or dotted.
 struct WidthSizeSlider: View {
     let editor: EditorViewModel
     let width: ToolWidth
@@ -368,22 +369,42 @@ struct WidthSizeSlider: View {
     var body: some View {
         if let run = editor.tool.widthRun {
             let size = draft ?? editor.palette.widths.size(width, in: run)
-            SettingSlider(
-                name: run.sizeName,
-                reading: run.reading(size),
-                value: Binding { size } set: { value in
-                    draft = value
-                    if !isDragging { commit() }
-                },
-                range: run.range,
-                step: run.step,
-                marksSteps: false,
-                isDragging: $isDragging,
-                onRelease: commit
-            )
+            VStack(spacing: Spacing.s) {
+                SettingSlider(
+                    name: run.sizeName,
+                    reading: run.reading(size),
+                    value: Binding { size } set: { value in
+                        draft = value
+                        if !isDragging { commit() }
+                    },
+                    range: run.range,
+                    step: run.step,
+                    marksSteps: false,
+                    isDragging: $isDragging,
+                    onRelease: commit
+                )
+                if case .ink(let kind, _) = editor.tool { lines(editor.palette.widths.line(width, for: kind)) }
+            }
             .frame(width: ToolSettingsMetrics.thicknessWidth)
             .id(run)
         }
+    }
+
+    private func lines(_ line: LineLook) -> some View {
+        GlassTrack {
+            ForEach(LineLook.allCases, id: \.self) { look in
+                GlassPictureSegment(name: look.name, isChosen: look == line) {
+                    // Read again at the tap: another tool may be in hand.
+                    guard case .ink = editor.tool else { return }
+                    editor.setLine(look, on: width)
+                } picture: {
+                    LineSample(look: look)
+                }
+            }
+        }
+        .environment(\.glassMetrics, .editor)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Line")
     }
 
     private func commit() {

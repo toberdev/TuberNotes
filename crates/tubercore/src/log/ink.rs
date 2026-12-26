@@ -402,7 +402,7 @@ mod tests {
             .collect();
         StrokeRecord {
             id: [n; 16],
-            brush: InkBrush { kind: 1, version: BRUSH_VERSION, rgba: 0x000000FF, width_um: 500, tip_sharpness: 0, pressure_sensitivity: 0, tip_flatness: 0, stabilization: 0 },
+            brush: InkBrush { kind: 1, version: BRUSH_VERSION, rgba: 0x000000FF, width_um: 500, tip_sharpness: 0, pressure_sensitivity: 0, tip_flatness: 0, stabilization: 0, line: 0 },
             created_ms: 1_766_000_000_000 + i64::from(n),
             transform: InkTransform::IDENTITY,
             points,

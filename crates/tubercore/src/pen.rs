@@ -2,6 +2,8 @@
 //! brush version (behavior.md, sections 1, 3, 4 and 6). The letters are those of
 //! numbers.md, whose values are used as they are.
 
+use crate::dash::InkLine;
+
 /// Page points in a millimetre.
 pub const POINTS_PER_MM: f32 = 72.0 / 25.4;
 /// `F₀`: the force the pen's own width is drawn at.
@@ -221,6 +223,7 @@ impl InkPenSettings {
             },
             width_follow: FirstPen::of(kind).map_or(1.0, |pen| pen.follow),
             smoothing: Smoothing::new(version, stabilization),
+            line: InkLine::Solid,
         }
     }
 }
@@ -245,6 +248,8 @@ pub struct InkPenStyle {
     /// `J`: the share of the way version 1's width goes to each new one.
     pub(crate) width_follow: f32,
     pub(crate) smoothing: Smoothing,
+    /// Solid, but for a page's brush that says otherwise.
+    pub(crate) line: InkLine,
 }
 
 impl InkPenStyle {

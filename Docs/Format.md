@@ -138,6 +138,12 @@ otherwise is refused. A place is inside when it is inside an odd number of
 the rings. What an area or a cut takes from a fill is the same: whatever lies
 within the radius of its path.
 
+A brush's line is 0 when it is solid, 1 when it is dashed and 2 when it is
+dotted (`Pens/behavior.md`, section 10), and is 0 for a fill. It is written in
+the number that holds the brush's version, above its lowest eight bits, so a
+solid line's bytes are what they were before there were others, and a build that
+has only solid lines refuses a dashed one as a newer brush's.
+
 `rotation` is 90, 180 or 270, the degrees clockwise a page has been rotated
 from the way its paper lies upright. The size in the record is the page's
 as it is shown, and ink and layers are where they are shown; only paper is
@@ -428,8 +434,8 @@ tables are equal. Anything else is refused, never repaired.
 
 One SQLite database per library, `Library.tnspace`, in WAL mode. Tables:
 
-- `meta`: the schema version, which is 9, the space root's identity, the
-  local writer's key. A space at 2 to 8 is stamped 9 in the transaction
+- `meta`: the schema version, which is 10, the space root's identity, the
+  local writer's key. A space at 2 to 9 is stamped 10 in the transaction
   that opens it, and nothing else in it changes: 3 only adds kinds, a
   whiteboard's, 4 only adds the kinds `template` and `settings` and keys in a
   drawn paper, 5 only adds the kind `recording`, 6 only adds the fill
@@ -439,7 +445,8 @@ One SQLite database per library, `Library.tnspace`, in WAL mode. Tables:
   `review`, `tab` and `tag`, and a page's `tag/`, `task/` and `due/` fields,
   8 only adds `table` among a layer's, the kinds `row`, `column`, `cell`,
   `ply` and `aside`, strokes under a cell, and layers and strokes under a ply,
-  and 9 only adds the `spacing` and `origin` of a board's ground, so an earlier
+  9 only adds the `spacing` and `origin` of a board's ground, and 10 only adds
+  the dashed and the dotted line among a stroke's brushes, so an earlier
   space holds none of them. Any other version is refused, and the space left as
   it was.
 - `writers`: every writer seen, and its public key.
@@ -483,7 +490,7 @@ more than the file, and it holds these and nothing else:
 | `assets/<AssetID>.heic`, `.pdf`, `.m4a` | every asset something in the document names, a recording's audio among them |
 
 ```json
-{ "document": "UUID", "formatVersion": 9, "kind": "notebook", "name": "Biology" }
+{ "document": "UUID", "formatVersion": 10, "kind": "notebook", "name": "Biology" }
 ```
 
 `formatVersion` is the schema version of the space that wrote the file. It is

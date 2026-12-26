@@ -112,8 +112,7 @@ package struct GoodNotesFile: Sendable {
         package let tool: Tool
         /// Drawn and held until it was straight: `curves` has its corners.
         package let isRuled: Bool
-        /// GoodNotes draws it in dashes or dots.
-        package let isDashed: Bool
+        package let line: LineLook
         /// When it was drawn, in milliseconds since 1970: known only for one
         /// drawn while recording.
         package var written: Int64? = nil
@@ -280,7 +279,7 @@ extension GoodNotesFile.Item {
         case .stroke(let stroke):
             return .stroke(GoodNotesFile.Stroke(
                 start: place(stroke.start), curves: place(stroke.curves), width: stroke.width * scale, widths: stroke.widths?.map { $0 * scale },
-                color: stroke.color, tool: stroke.tool, isRuled: stroke.isRuled, isDashed: stroke.isDashed, written: stroke.written
+                color: stroke.color, tool: stroke.tool, isRuled: stroke.isRuled, line: stroke.line, written: stroke.written
             ))
         case .tape(let tape):
             return .tape(GoodNotesFile.Tape(
@@ -642,7 +641,7 @@ extension GoodNotesFile {
             } else {
                 items.append(.stroke(Stroke(
                     start: place(line.start), curves: curves, width: width, widths: widths.isEmpty ? nil : widths,
-                    color: color, tool: tool, isRuled: isRuled, isDashed: ink.isDashed
+                    color: color, tool: tool, isRuled: isRuled, line: ink.line
                 )))
             }
         }

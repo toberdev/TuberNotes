@@ -36,6 +36,8 @@ package struct Pen: Sendable, Equatable, Codable {
     package var pressureSensitivity: UInt16
     package var tipFlatness: UInt16
     package var stabilization: UInt16
+    /// Solid, or in the engine's dashes or dots (`dash.rs`).
+    package var line: LineLook
 
     package init(
         kind: PenKind,
@@ -44,7 +46,8 @@ package struct Pen: Sendable, Equatable, Codable {
         tipSharpness: UInt16,
         pressureSensitivity: UInt16,
         tipFlatness: UInt16,
-        stabilization: UInt16
+        stabilization: UInt16,
+        line: LineLook = .solid
     ) {
         self.kind = kind
         self.color = color
@@ -53,6 +56,7 @@ package struct Pen: Sendable, Equatable, Codable {
         self.pressureSensitivity = pressureSensitivity
         self.tipFlatness = tipFlatness
         self.stabilization = stabilization
+        self.line = line
     }
 
     package var widthMM: Double { Double(widthMicrometres) / 1000 }
@@ -454,6 +458,17 @@ package final class InkStroke: Sendable, Equatable {
         InkStroke(id: id, pen: pen, brushVersion: brushVersion, created: created, transform: transform, samples: samples, mask: mask, hold: hold, task: task, curve: curve)
     }
 
+    /// The line a dashed one is the dashes of, with the same ink erased.
+    package var solid: InkStroke {
+        guard pen.line != .solid else { return self }
+        var pen = pen
+        pen.line = .solid
+        return InkStroke(
+            id: id, pen: pen, brushVersion: brushVersion, created: created, transform: transform, samples: samples, mask: mask, hold: hold, task: task,
+            curve: InkEngine.CurveCache()
+        )
+    }
+
     /// The same samples, so the same curve: a revision shares it.
     private func with(mask: [EraseArea]) -> InkStroke {
         InkStroke(id: id, pen: pen, brushVersion: brushVersion, created: created, transform: transform, samples: samples, mask: mask, hold: hold, task: task, curve: curve)
@@ -487,10 +502,11 @@ package final class InkStroke: Sendable, Equatable {
 
     /// The same centres as the lines of ink they are on: one line for a
     /// stroke nothing was erased from, and one for each part of one an
-    /// eraser left.
+    /// eraser left. A dashed line is one all the same: its dashes are how it
+    /// looks, and not where the pen went.
     package var pageLines: [[CGPoint]] {
         let affine = transform.affine
-        let shape = drawn
+        let shape = solid.drawn
         guard let cuts = shape.cuts else {
             return shape.pieces.map { $0.map { CGPoint(x: Double($0.x), y: Double($0.y)).applying(affine) } }
         }

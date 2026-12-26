@@ -366,6 +366,28 @@ struct EditorViewModelTests {
         withExtendedLifetime(scratch) {}
     }
 
+    @Test("A width made dashed is taken by the tool on it, and another width is as it was")
+    func aWidthDrawnDashed() async throws {
+        let (scratch, book) = try await notebook("vm-dashed")
+        defer { withExtendedLifetime(scratch) {} }
+        let editor = EditorViewModel(notebook: book, palette: ToolPalette(store: MemoryPaletteStore()), theme: .macaron, pages: .matchApp) { _ in }
+        func line() -> LineLook? { if case .ink(_, let preset) = editor.tool { preset.line } else { nil } }
+        editor.select(.ink(.ball))
+        editor.setWidth(.thick)
+        editor.setLine(.dashed, on: .thick)
+        #expect(line() == .dashed && editor.heldWidth == .thick)
+        editor.setLine(.dotted, on: .thin)
+        #expect(line() == .dashed && editor.heldWidth == .thick)
+        editor.setWidth(.medium)
+        #expect(line() == .solid)
+        editor.setWidth(.thin)
+        #expect(line() == .dotted)
+        editor.select(.ink(.brush))
+        #expect(line() == .dotted && editor.heldWidth == .thin)
+        editor.select(.ink(.highlighter))
+        #expect(line() == .solid)
+    }
+
     @Test("A width on an eraser sizes it in its own mode, in one tool write")
     func aWidthOnAnEraserSizesItInItsMode() async throws {
         let (scratch, book) = try await notebook("vm-eraser-width")

@@ -46,6 +46,13 @@ pub const TRANSFORM_UNITS: f64 = 65536.0;
 /// refuses the page rather than drawing the stroke differently.
 pub const BRUSH_VERSION: u32 = 4;
 
+/// How a stroke's line is drawn along its length (`dash.rs`).
+pub const INK_LINE_SOLID: u32 = InkLine::Solid as u32;
+pub const INK_LINE_DASHED: u32 = InkLine::Dashed as u32;
+pub const INK_LINE_DOTTED: u32 = InkLine::Dotted as u32;
+/// Where an encoded brush's line is: above its version, in the same number.
+const LINE_SHIFT: u32 = 8;
+
 /// One real Pencil sample, as a page keeps it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -117,6 +124,8 @@ pub struct InkBrush {
     pub pressure_sensitivity: u16,
     pub tip_flatness: u16,
     pub stabilization: u16,
+    /// An `INK_LINE_*`.
+    pub line: u32,
 }
 
 /// The widest brush a page may hold, in micrometres: wider than any preset
@@ -141,7 +150,7 @@ impl InkBrush {
         if self.kind > INK_FILL {
             return InkBrushFault::UnknownPen;
         }
-        if self.version == 0 || self.version > BRUSH_VERSION {
+        if self.version == 0 || self.version > BRUSH_VERSION || InkLine::from_raw(self.line).is_none() {
             return InkBrushFault::NewerVersion;
         }
         if self.width_um == 0 || self.width_um > MAX_WIDTH_UM {
@@ -152,7 +161,7 @@ impl InkBrush {
         }
         // A fill has no line, so what a pen's line is made of is one value.
         let settings = [self.tip_sharpness, self.pressure_sensitivity, self.tip_flatness, self.stabilization];
-        if self.kind == INK_FILL && (self.width_um != 1 || settings != [0; 4]) {
+        if self.kind == INK_FILL && (self.width_um != 1 || settings != [0; 4] || self.line != INK_LINE_SOLID) {
             return InkBrushFault::BadSetting;
         }
         InkBrushFault::None
@@ -167,7 +176,7 @@ impl InkBrush {
     pub fn style(&self) -> InkPenStyle {
         assert_eq!(self.check(), InkBrushFault::None, "a brush this build cannot draw: {self:?}");
         let thousandths = |v: u16| f32::from(v) / 1000.0;
-        InkPenSettings {
+        let style = InkPenSettings {
             kind: self.kind,
             width_mm: self.width_um as f32 / 1000.0,
             tip_sharpness: thousandths(self.tip_sharpness),
@@ -175,7 +184,13 @@ impl InkBrush {
             tip_flatness: thousandths(self.tip_flatness),
             stabilization: thousandths(self.stabilization),
         }
-        .style_for(self.version)
+        .style_for(self.version);
+        InkPenStyle { line: self.line(), ..style }
+    }
+
+    /// How the brush's line is drawn along its length.
+    pub fn line(&self) -> InkLine {
+        InkLine::from_raw(self.line).expect("a brush that passed its check has a line there is")
     }
 }
 
@@ -320,11 +335,12 @@ impl StrokeRecord {
 
 // MARK: Shape
 
-/// The stroke's curve, in its own coordinates, before its mask: the
-/// centres and half-widths of the discs it is drawn with. Drawn again from
-/// the samples by the brush's pen, exactly as the live stroke drew them:
-/// `curve_mesh` of it is the live stroke's stable triangles. A fill's is
-/// its outline, points of no width.
+/// The stroke's curve, in its own coordinates, before its dashes and its
+/// mask: the centres and half-widths of the discs it is drawn with. Drawn
+/// again from the samples by the brush's pen, exactly as the live stroke drew
+/// them: `curve_mesh` of a solid line's is the live stroke's stable
+/// triangles, and of a dashed one's pieces, one after another. A fill's is its
+/// outline, points of no width.
 pub fn record_curve(brush: InkBrush, points: &[InkPoint]) -> Vec<InkKnot> {
     assert!(!points.is_empty(), "a stroke record has no samples");
     if brush.kind == INK_FILL {
@@ -480,7 +496,10 @@ pub fn encode_stroke(record: &StrokeRecord, out: &mut Vec<u8>) {
     out.extend_from_slice(&record.id);
     let brush = record.brush;
     put(out, u64::from(brush.kind));
-    put(out, u64::from(brush.version));
+    // A solid line adds nothing to the version. The others are over every
+    // version a build that has only solid lines knows, so it refuses the
+    // stroke as a newer brush's, which it is.
+    put(out, u64::from(brush.version) | u64::from(brush.line) << LINE_SHIFT);
     out.extend_from_slice(&brush.rgba.to_be_bytes());
     put(out, u64::from(brush.width_um));
     for setting in [brush.tip_sharpness, brush.pressure_sensitivity, brush.tip_flatness, brush.stabilization] {
@@ -537,7 +556,7 @@ fn decode_stroke(reader: &mut Reader) -> Result<StrokeRecord, InkReadFault> {
         *byte = reader.byte()?;
     }
     let kind = reader.unsigned()?;
-    let version = reader.unsigned()?;
+    let version: u32 = reader.unsigned()?;
     let mut rgba = [0u8; 4];
     for byte in &mut rgba {
         *byte = reader.byte()?;
@@ -549,13 +568,14 @@ fn decode_stroke(reader: &mut Reader) -> Result<StrokeRecord, InkReadFault> {
     }
     let brush = InkBrush {
         kind,
-        version,
+        version: version & ((1 << LINE_SHIFT) - 1),
         rgba: u32::from_be_bytes(rgba),
         width_um,
         tip_sharpness: settings[0],
         pressure_sensitivity: settings[1],
         tip_flatness: settings[2],
         stabilization: settings[3],
+        line: version >> LINE_SHIFT,
     };
     let created_ms = reader.signed()?;
     let transform = match reader.byte()? {
@@ -999,6 +1019,7 @@ mod tests {
             pressure_sensitivity: thousandths(settings.pressure_sensitivity),
             tip_flatness: thousandths(settings.tip_flatness),
             stabilization: thousandths(settings.stabilization),
+            line: INK_LINE_SOLID,
         }
     }
 
@@ -1021,7 +1042,10 @@ mod tests {
     }
 
     fn drawn(kind: InkPenKind, samples: &[InkSample]) -> (InkStroke, StrokeRecord) {
-        let brush = brush(kind);
+        drawn_with(brush(kind), samples)
+    }
+
+    fn drawn_with(brush: InkBrush, samples: &[InkSample]) -> (InkStroke, StrokeRecord) {
         let mut stroke = InkStroke::new(brush.style());
         stroke.add(samples);
         stroke.finish();
@@ -1046,6 +1070,54 @@ mod tests {
             let mut mesh = Vec::new();
             curve_mesh(&pieces[0], &mut mesh);
             assert_eq!(mesh, stroke.stable(), "{kind:?}: the record draws differently from the pen");
+        }
+    }
+
+    #[test]
+    fn a_dashed_line_drawn_again_has_its_dashes_where_they_were() {
+        for kind in [InkPenKind::Fountain, InkPenKind::Ball, InkPenKind::Brush, InkPenKind::Highlighter] {
+            for line in [INK_LINE_DASHED, INK_LINE_DOTTED] {
+                let (mut stroke, record) = drawn_with(InkBrush { line, ..brush(kind) }, &handwriting(150));
+                let pieces = record_pieces(record.brush, &record.points, &[], &[]);
+                assert!(pieces.len() > 3, "{kind:?}: {} dashes", pieces.len());
+                assert!(line == INK_LINE_DASHED || pieces.iter().all(|dot| dot.len() == 1));
+                let mut mesh = Vec::new();
+                pieces.iter().for_each(|piece| curve_mesh(piece, &mut mesh));
+                assert_eq!(mesh, stroke.stable(), "{kind:?}: the record draws differently from the pen");
+                assert_eq!(decode_page(&encode_page(std::slice::from_ref(&record))), Ok(vec![record]));
+            }
+        }
+    }
+
+    #[test]
+    fn a_solid_line_is_written_as_it_was_before_there_were_others_and_a_dashed_one_is_a_newer_brush_to_those_builds() {
+        let (_, mut record) = drawn(InkPenKind::Ball, &handwriting(20));
+        let solid = encode_stroke_alone(&record);
+        assert_eq!(solid[16..18], [InkPenKind::Ball as u8, BRUSH_VERSION as u8]);
+        record.brush.line = INK_LINE_DOTTED;
+        let mut reader = Reader { bytes: &encode_stroke_alone(&record), at: 17 };
+        assert!(reader.varint().unwrap() > u64::from(BRUSH_VERSION));
+        // As a line this build has none of is to it.
+        record.brush.line = INK_LINE_DOTTED + 1;
+        assert_eq!(decode_page(&encode_page(&[record])), Err(InkReadFault::NewerBrush));
+    }
+
+    #[test]
+    fn an_erase_leaves_every_dash_it_does_not_reach_as_it_was() {
+        for line in [INK_LINE_DASHED, INK_LINE_DOTTED] {
+            let (_, record) = drawn_with(InkBrush { line, ..brush(InkPenKind::Ball) }, &handwriting(150));
+            let whole = record_pieces(record.brush, &record.points, &[], &[]);
+            let gone = whole[whole.len() / 2][0];
+            let places = [InkPlace { x: (gone.x * 1024.0) as i32, y: (gone.y * 1024.0) as i32 }];
+            for kind in [INK_ERASE_STANDARD, INK_ERASE_PRECISE] {
+                let areas = [InkArea { radius: 2 * 1024, first: 0, count: 1, kind }];
+                let left = record_pieces(record.brush, &record.points, &areas, &places);
+                let reaches = |piece: &Vec<InkKnot>| pieces_touch(std::slice::from_ref(piece), InkSweep { ax: gone.x, ay: gone.y, bx: gone.x, by: gone.y, radius: 2.1 });
+                let untouched: Vec<_> = whole.iter().filter(|piece| !reaches(piece)).collect();
+                assert!(untouched.len() < whole.len() && untouched.len() > 3);
+                assert!(untouched.iter().all(|piece| left.contains(piece)), "{line} {kind}: a dash out of reach changed");
+                assert!(!left.contains(&whole[whole.len() / 2]));
+            }
         }
     }
 

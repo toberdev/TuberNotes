@@ -17,6 +17,7 @@
 //!   line on to the nib, tapers the ends, and says what ink has settled
 //! - `average.rs` says which samples a smoothed place is the mean of
 //! - `curve.rs` turns the smoothed line's points into discs along a curve
+//! - `dash.rs` says which stretches of a dashed or dotted line have ink
 //! - `mesh.rs` turns the discs into triangles
 //! - `ffi.rs` is the same for callers in C
 //!
@@ -33,6 +34,8 @@ use std::f32::consts::TAU;
 mod average;
 mod curve;
 pub use curve::{stroke_curve, stroke_mesh};
+mod dash;
+pub use dash::InkLine;
 mod ffi;
 pub use ffi::*;
 mod geometry;

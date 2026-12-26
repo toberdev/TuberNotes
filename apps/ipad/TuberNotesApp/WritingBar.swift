@@ -461,7 +461,7 @@ struct WritingBar: View {
         let held = editor.heldWidth
         return ForEach(ToolWidth.allCases, id: \.self) { width in
             GlassControl(
-                name: width.name,
+                name: width.name(editor.palette.widths, for: shown),
                 isHeld: editor.tool.takesWidth && width == held,
                 held: .choice,
                 isEnabled: editor.tool.takesWidth,
@@ -716,7 +716,7 @@ struct WidthMark: View {
         case .ink(let kind, _):
             let millimetres = Double(widths.micrometres(width, for: kind)) / 1000
             let line = Self.drawn(Self.screenPoints(millimetres: millimetres))
-            Capsule()
+            WidthLine(look: widths.line(width, for: kind), thickness: line)
                 .frame(width: metrics.wash * 0.55, height: line)
                 .opacity(kind == .highlighter ? 0.55 : 1)
         case .erase:
@@ -750,6 +750,31 @@ struct WidthMark: View {
     }
 }
 
+/// A width's line on its control, whole, in two dashes, or in as many dots as
+/// there is room for: too short for the page's own dashes to be seen in it.
+private struct WidthLine: Shape {
+    let look: LineLook
+    let thickness: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let each: CGFloat, count: Int
+        switch look {
+        case .solid: (each, count) = (rect.width, 1)
+        case .dashed: (each, count) = (rect.width * 0.4, 2)
+        case .dotted:
+            each = min(thickness, rect.width / 4)
+            count = min(max(Int((rect.width + each) / (2 * each)), 3), 5)
+        }
+        let tall = look == .dotted ? each : rect.height, step = count > 1 ? (rect.width - each) / CGFloat(count - 1) : 0
+        return Path { path in
+            for part in 0..<count {
+                let box = CGRect(x: rect.minX + CGFloat(part) * step, y: rect.midY - tall / 2, width: each, height: tall)
+                path.addRoundedRect(in: box, cornerSize: CGSize(width: min(each, tall) / 2, height: min(each, tall) / 2))
+            }
+        }
+    }
+}
+
 extension ToolWidth {
     /// What a width is called, on its control and to VoiceOver.
     var name: String {
@@ -758,6 +783,13 @@ extension ToolWidth {
         case .medium: "Medium"
         case .thick: "Thick"
         }
+    }
+
+    /// The same for the tool it is a width of, with its line where that is not
+    /// a solid one.
+    func name(_ widths: ToolWidths, for tool: EditorTool) -> String {
+        guard case .ink(let kind, _) = tool, case let line = widths.line(self, for: kind), line != .solid else { return name }
+        return "\(name), \(line.name.lowercased())"
     }
 }
 

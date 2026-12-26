@@ -24,6 +24,10 @@ becomes the first release when one is cut.
   notes and write text on a board, and find things in your other whiteboards.
 - Delete several flashcards at once: tap Select in a deck's list of cards.
 - Share a recording's audio, from its menu.
+- Dashed and dotted lines: tap the pen's or the highlighter's thickness on the
+  toolbar and choose one. Each of the three thicknesses keeps its own, so one of
+  them can be your dashed line. Dashed and dotted lines from GoodNotes come in as
+  they were, and go out to it.
 - Color palettes of your own, as many as you like, each with a name. Every tool
   draws from the same ones, and a new app starts with twenty colors, the same in
   every theme. Tap the palette button on the toolbar and take any of them,

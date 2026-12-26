@@ -2,7 +2,7 @@
 //! triangles.
 #![allow(dead_code, reason = "each test file uses some of it")]
 
-use tubercore::{InkBrush, InkKnot, InkPenKind, InkSample, InkStroke, InkVertex, record_curve};
+use tubercore::{InkBrush, InkCurve, InkKnot, InkPenKind, InkSample, InkStroke, InkVertex};
 
 pub const FOUNTAIN: u32 = 0;
 pub const BALL: u32 = 1;
@@ -29,6 +29,7 @@ pub fn pen(kind: u32, version: u32) -> InkBrush {
         pressure_sensitivity: 500,
         tip_flatness,
         stabilization,
+        line: 0,
     }
 }
 
@@ -96,7 +97,7 @@ pub fn drawn(stroke: &mut InkStroke) -> Vec<InkKnot> {
 }
 
 pub fn again(brush: InkBrush, stroke: &InkStroke) -> Vec<InkKnot> {
-    record_curve(brush, stroke.points())
+    InkCurve::of_record(brush, stroke.points()).knots
 }
 
 /// The discs in a list of triangles. A disc's triangles all begin at its

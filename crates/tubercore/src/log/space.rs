@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
 /// The kind the space root reads as in its own tree.
 pub const ROOT_KIND: &str = "space";
 
@@ -224,10 +224,11 @@ impl Space {
             // tag's kinds, a page's fields for its tasks and a notebook's lock,
             // 8 the table's among the layers, with its rows, columns and
             // cells, a page's plies, and the aside's, what is written beside a
-            // page for whoever presents it, and 9 where a board's marks are. A
-            // space at an earlier number holds none, so the step is the number
-            // and nothing the space holds.
-            Some(2..=8) => {
+            // page for whoever presents it, 9 where a board's marks are, and 10
+            // the dashed and the dotted line among a stroke's brushes. A space
+            // at an earlier number holds none, so the step is the number and
+            // nothing the space holds.
+            Some(2..=9) => {
                 tx.execute("UPDATE meta SET value = ?1 WHERE key = 'schema'", [SCHEMA_VERSION])?;
             }
             Some(_) => return Err(LogFault::Version),
@@ -1159,8 +1160,8 @@ mod tests {
     }
 
     #[test]
-    fn a_space_an_earlier_build_wrote_opens_and_is_stamped_9_and_nothing_else() {
-        for version in [2, 3, 4, 5, 6, 7, 8] {
+    fn a_space_an_earlier_build_wrote_opens_and_is_stamped_10_and_nothing_else() {
+        for version in [2, 3, 4, 5, 6, 7, 8, 9] {
             let disk = OnDisk::golden(version);
             let (was, before) = disk.held();
             assert_eq!(was, version, "the corpus is a version {version} space");
@@ -1169,14 +1170,14 @@ mod tests {
             assert!(!space.tree(space.root(), false).unwrap().is_empty());
             drop(space);
             let (is, after) = disk.held();
-            assert_eq!(is, 9);
+            assert_eq!(is, 10);
             assert_eq!(before.len(), after.len());
             for (was, is) in before.iter().zip(&after) {
                 assert!(was == is, "a row beside the schema's changed in the step from {version}: {was} is now {is}");
             }
-            // Opened again, it is a version 9 space like any other.
+            // Opened again, it is a version 10 space like any other.
             drop(Space::open(Some(&disk.path)).unwrap());
-            assert!(disk.held() == (9, before));
+            assert!(disk.held() == (10, before));
         }
     }
 

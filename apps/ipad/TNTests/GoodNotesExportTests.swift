@@ -56,7 +56,7 @@ struct GoodNotesWriterTests {
         let sheet = try writer.attach(Data("a sheet".utf8), pageCount: 1), photo = try writer.attach(Data("a photo".utf8))
         let line = GoodNotesFile.Stroke(
             start: .zero, curves: [.init(control: CGPoint(x: 5, y: 0), end: CGPoint(x: 10, y: 0))], width: 2, widths: nil,
-            color: .init(red: 0, green: 0, blue: 0, alpha: 1), tool: .pen, isRuled: false, isDashed: false
+            color: .init(red: 0, green: 0, blue: 0, alpha: 1), tool: .pen, isRuled: false, line: .solid
         )
         try writer.add(.init(size: CGSize(width: 612, height: 792), paper: sheet.page(0), quarterTurns: 1, isBookmarked: true, items: [
             .stroke(line), .image(photo, in: (CGRect(x: 10, y: 10, width: 30, height: 20), 0)), .words(Data("{\\rtf1 a}".utf8), in: CGRect(x: 0, y: 0, width: 50, height: 20)),

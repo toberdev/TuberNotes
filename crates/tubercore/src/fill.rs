@@ -1404,11 +1404,12 @@ mod tests {
             pressure_sensitivity: 500,
             tip_flatness: 0,
             stabilization: 100,
+            line: INK_LINE_SOLID,
         }
     }
 
     fn paint() -> InkBrush {
-        InkBrush { kind: INK_FILL, version: BRUSH_VERSION, rgba: 0xFFCC00FF, width_um: 1, tip_sharpness: 0, pressure_sensitivity: 0, tip_flatness: 0, stabilization: 0 }
+        InkBrush { kind: INK_FILL, version: BRUSH_VERSION, rgba: 0xFFCC00FF, width_um: 1, tip_sharpness: 0, pressure_sensitivity: 0, tip_flatness: 0, stabilization: 0, line: INK_LINE_SOLID }
     }
 
     /// Samples along a path, two points apart.
@@ -1533,6 +1534,20 @@ mod tests {
             assert!(stray < 0.5, "at zoom {zoom} the outline is {stray} from the line's middle");
             assert!((size(&rings) - 60.0 * 60.0 * std::f64::consts::PI).abs() < 60.0, "zoom {zoom}: {}", size(&rings));
             assert!(rings[0].len() < 200, "{} points for a circle at zoom {zoom}", rings[0].len());
+        }
+    }
+
+    #[test]
+    fn a_dashed_circle_fills_as_a_solid_one_does() {
+        // 3 mm wide: its gaps are far wider than the ones a hand leaves.
+        for line in [INK_LINE_DASHED, INK_LINE_DOTTED] {
+            let mut page = Page::default();
+            page.put(InkBrush { line, ..ball(3.0) }, &along(&circle((300.0, 400.0), 90.0, 0.0, 365.0)), &[], FLAT, 0);
+            let rings = page.area(300.0, 400.0, 1.0);
+            assert_eq!(rings.len(), 1);
+            // It goes straight across a gap, so a little inside the curve.
+            let whole = 90.0 * 90.0 * std::f64::consts::PI;
+            assert!((0.98 * whole..1.005 * whole).contains(&size(&rings)), "{line}: {} of {whole}", size(&rings));
         }
     }
 

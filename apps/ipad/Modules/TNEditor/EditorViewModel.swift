@@ -1009,6 +1009,7 @@ package final class EditorViewModel {
         switch tool {
         case .ink(let kind, var preset):
             preset.widthMicrometres = widths.micrometres(width, for: kind)
+            preset.line = widths.line(width, for: kind)
             tool = .ink(kind, preset)
         case .erase(let eraser):
             tool = .erase(.sized(eraser.mode, diameter: widths.diameter(width)))
@@ -1029,6 +1030,17 @@ package final class EditorViewModel {
         }
         let wasHeld = heldWidth == width
         palette.resize(width, in: run, to: size)
+        if wasHeld { setWidth(width) }
+    }
+
+    /// One of the bar's widths for the pen or the highlighter in hand drawn
+    /// solid, dashed or dotted, from the same popover and by the same rule.
+    package func setLine(_ line: LineLook, on width: ToolWidth) {
+        guard let run = tool.widthRun else {
+            TNPrecondition.fail("a line was set on \(tool), which takes no width")
+        }
+        let wasHeld = heldWidth == width
+        palette.setLine(line, on: width, in: run)
         if wasHeld { setWidth(width) }
     }
 

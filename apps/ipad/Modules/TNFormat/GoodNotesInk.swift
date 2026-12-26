@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import TNModel
 
 /// A stroke's points, in GoodNotes' units and before it was moved. They are
 /// in the layout of Troy Hanson's `tpl` library: a mark, a length, a text
@@ -57,8 +58,9 @@ struct StrokePoints {
     /// The width of a line of one width.
     private(set) var width = 0.0
     private(set) var isPencil = false
-    /// It is drawn in dashes. How long they are is not read.
-    private(set) var isDashed = false
+    /// Solid, or in the dashes or dots GoodNotes draws, which are the
+    /// engine's (`crates/tubercore/src/dash.rs`).
+    private(set) var line = LineLook.solid
     private(set) var lines: [Line] = []
 
     static let changing = Data("vA(v)A(u)A(u)A(v)A(v)A(u)A(u)A(u)A(u)A(v)\0".utf8)
@@ -104,7 +106,10 @@ struct StrokePoints {
             }
         }
         guard start.next() == nil, curve.next() == nil else { return nil }
-        if layout == Self.even[0], reader.integer(UInt16.self) != nil, let dashes = reader.integer(UInt32.self) { isDashed = dashes > 0 }
+        if layout == Self.even[0], reader.integer(UInt16.self) != nil, let count = reader.integer(UInt32.self), count > 0 {
+            // A dash shorter than it is thick is a dot.
+            line = (reader.float() ?? 0) < width / 2 ? .dotted : .dashed
+        }
     }
 
     /// A line whose width changes: what each step is, the numbers that begin
@@ -237,7 +242,7 @@ extension GoodNotesFile {
         return lines.compactMap { StrokePoints.Line(joining: $0) }.map { line in
             Stroke(
                 start: line.start, curves: line.curves.map { .init(control: $0.control, end: $0.end) }, width: width, widths: nil,
-                color: color, tool: .pen, isRuled: true, isDashed: false
+                color: color, tool: .pen, isRuled: true, line: .solid
             )
         }
     }

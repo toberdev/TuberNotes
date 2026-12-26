@@ -24,8 +24,8 @@ struct ZoomWindowRoom: ViewModifier {
 }
 
 /// The thickness of the tool in hand, off the zoom window's own bar: the
-/// toolbar's three widths, and the slider that sets the one in hand to
-/// another size, which are the same calls the toolbar makes.
+/// toolbar's three widths, and what sets the one in hand to another size or
+/// line, which are the same calls the toolbar makes.
 struct ZoomWindowWidths: View {
     let editor: EditorViewModel
 
@@ -36,7 +36,7 @@ struct ZoomWindowWidths: View {
             VStack(spacing: Spacing.m) {
                 HStack(spacing: Spacing.s) {
                     ForEach(ToolWidth.allCases, id: \.self) { width in
-                        GlassControl(name: width.name, isHeld: width == editor.heldWidth, held: .choice) {
+                        GlassControl(name: width.name(editor.palette.widths, for: editor.tool), isHeld: width == editor.heldWidth, held: .choice) {
                             guard editor.tool.takesWidth else { return }
                             editor.setWidth(width)
                         } label: {

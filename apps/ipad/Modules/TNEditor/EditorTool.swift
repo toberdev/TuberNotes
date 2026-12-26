@@ -127,18 +127,28 @@ package enum WidthRun: String, Sendable, Codable, CaseIterable {
 /// The bar's three widths for each tool that takes one, as the palette
 /// keeps them: one set for the three pens, one for the highlighter, one
 /// for the erasers. A double tap on a width on the bar sets it to another
-/// size, so each set is the person's; a set nobody changed is its seed.
+/// size, so each set is the person's; a set nobody changed is its seed. A
+/// width of a pen or the highlighter has a line too, solid until the person
+/// makes it dashed or dotted, so one of the three can be the dashed one.
 package struct ToolWidths: Equatable, Sendable {
     /// Micrometres, the engine's unit.
     package var pen: [UInt32]
     package var highlighter: [UInt32]
     /// Points across on the glass.
     package var eraser: [Double]
+    /// Each width's line, for the pens and for the highlighter.
+    package var penLines: [LineLook]
+    package var highlighterLines: [LineLook]
 
-    package init(pen: [UInt32], highlighter: [UInt32], eraser: [Double]) {
+    /// The lines as they come.
+    package static let solid = ToolWidth.allCases.map { _ in LineLook.solid }
+
+    package init(pen: [UInt32], highlighter: [UInt32], eraser: [Double], penLines: [LineLook] = solid, highlighterLines: [LineLook] = solid) {
         self.pen = pen
         self.highlighter = highlighter
         self.eraser = eraser
+        self.penLines = penLines
+        self.highlighterLines = highlighterLines
     }
 
     /// The seeds: the fountain pen's three for every pen, as the fountain
@@ -155,21 +165,26 @@ package struct ToolWidths: Equatable, Sendable {
         (kind == .highlighter ? highlighter : pen)[width.index]
     }
 
+    /// How a pen's line is drawn at one of the three.
+    package func line(_ width: ToolWidth, for kind: InkKind) -> LineLook {
+        (kind == .highlighter ? highlighterLines : penLines)[width.index]
+    }
+
     /// An eraser's size at one of the three.
     package func diameter(_ width: ToolWidth) -> Double { eraser[width.index] }
 
     /// The width a tool sits exactly on, or nil when it takes none or sits
-    /// between them. Two widths set to one size are the first of them,
+    /// between them. Two widths alike are the first of them,
     /// unless `chosen`, the one the person picked, is one of them.
     package func width(of tool: EditorTool, chosen: ToolWidth? = nil) -> ToolWidth? {
         if let chosen, sits(tool, on: chosen) { return chosen }
         return ToolWidth.allCases.first { sits(tool, on: $0) }
     }
 
-    /// Whether the tool's size is the width's.
+    /// Whether the tool's size is the width's, and its line.
     package func sits(_ tool: EditorTool, on width: ToolWidth) -> Bool {
         switch tool {
-        case .ink(let kind, let preset): micrometres(width, for: kind) == preset.widthMicrometres
+        case .ink(let kind, let preset): micrometres(width, for: kind) == preset.widthMicrometres && line(width, for: kind) == preset.line
         case .erase(let eraser): diameter(width) == eraser.diameter
         case .bucket, .lasso, .text, .tape: false
         }
@@ -194,6 +209,7 @@ package struct ToolWidths: Equatable, Sendable {
         return holds(pen.map { Double($0) / 1000 }, .pen)
             && holds(highlighter.map { Double($0) / 1000 }, .highlighter)
             && holds(eraser, .eraser)
+            && [penLines, highlighterLines].allSatisfy { $0.count == ToolWidth.allCases.count }
     }
 }
 
@@ -249,6 +265,7 @@ package enum InkKind: String, Sendable, Codable, CaseIterable {
     package func pen(_ preset: InkPreset) -> Pen {
         var pen = InkEngine.defaults(penKind, color: preset.color.rgba)
         pen.widthMicrometres = preset.widthMicrometres
+        pen.line = preset.line
         for setting in PenSetting.allCases {
             pen[setting] = preset.tuning[setting]
         }
@@ -269,6 +286,13 @@ package struct InkPreset: Equatable, Sendable, Codable {
     /// preset holds it, as every preset holds all four tunings; only the
     /// highlighter offers it and reads it, and it comes on.
     package var drawsStraight: Bool
+    /// Nil, written as no key, is a solid line, so a preset from before there
+    /// were others reads as that.
+    private var look: LineLook?
+    package var line: LineLook {
+        get { look ?? .solid }
+        set { look = newValue == .solid ? nil : newValue }
+    }
 
     package init(color: ToolColor, widthMicrometres: UInt32, tuning: PenTuning, drawsStraight: Bool = true) {
         self.color = color

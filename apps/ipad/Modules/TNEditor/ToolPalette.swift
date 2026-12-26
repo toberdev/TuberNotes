@@ -62,6 +62,10 @@ package struct ToolPaletteRecord: Equatable, Sendable, Codable {
     package var penWidths: [UInt32]?
     package var highlighterWidths: [UInt32]?
     package var eraserWidths: [Double]?
+    /// How the line of each of those is drawn, for the pens and the
+    /// highlighter; nil, written as no key, while all three are solid.
+    package var penLines: [LineLook]?
+    package var highlighterLines: [LineLook]?
     /// How the text tool types; nil, written as no key, is wherever it is
     /// tapped, so a record from before there was a choice reads as that.
     package var textMode: TextMode?
@@ -94,6 +98,8 @@ package struct ToolPaletteRecord: Equatable, Sendable, Codable {
         penWidths: [UInt32]? = nil,
         highlighterWidths: [UInt32]? = nil,
         eraserWidths: [Double]? = nil,
+        penLines: [LineLook]? = nil,
+        highlighterLines: [LineLook]? = nil,
         textMode: TextMode? = nil,
         bucket: ToolColor? = nil,
         tape: ToolColor? = nil,
@@ -121,12 +127,17 @@ package struct ToolPaletteRecord: Equatable, Sendable, Codable {
         self.penWidths = penWidths
         self.highlighterWidths = highlighterWidths
         self.eraserWidths = eraserWidths
+        self.penLines = penLines
+        self.highlighterLines = highlighterLines
     }
 
     /// The bar's three sets of widths, each the person's or its seed.
     package var widths: ToolWidths {
         let seed = ToolWidths.builtIn
-        return ToolWidths(pen: penWidths ?? seed.pen, highlighter: highlighterWidths ?? seed.highlighter, eraser: eraserWidths ?? seed.eraser)
+        return ToolWidths(
+            pen: penWidths ?? seed.pen, highlighter: highlighterWidths ?? seed.highlighter, eraser: eraserWidths ?? seed.eraser,
+            penLines: penLines ?? seed.penLines, highlighterLines: highlighterLines ?? seed.highlighterLines
+        )
     }
 
     /// What a first launch opens on, and what an unreadable preference
@@ -315,7 +326,7 @@ package protocol ToolPaletteStore: Sendable {
     }
 
     /// A kind of the pen taken up from `held`, the pen in hand or held last:
-    /// its own settings, with the pen's colour and width, so another kind is
+    /// its own settings, with the pen's colour, width and line, so another kind is
     /// the same pen with another nib. The highlighter is a tool of its own
     /// and keeps its own (decided 18 December 2026, the maintainer's second
     /// walkthrough).
@@ -323,6 +334,7 @@ package protocol ToolPaletteStore: Sendable {
         guard kind.isPen, case .ink(_, var preset) = tool(for: kind) else { return tool(for: kind) }
         preset.color = held.color
         preset.widthMicrometres = held.widthMicrometres
+        preset.line = held.line
         return .ink(kind, preset)
     }
 
@@ -413,7 +425,8 @@ package protocol ToolPaletteStore: Sendable {
             let old = set[width.index]
             guard old != micrometres else { return }
             set[width.index] = micrometres
-            for kind in InkKind.allCases where kind.widthRun == run && next.inks[kind]?.widthMicrometres == old {
+            let line = (run == .pen ? next.widths.penLines : next.widths.highlighterLines)[width.index]
+            for kind in InkKind.allCases where kind.widthRun == run && next.inks[kind]?.widthMicrometres == old && next.inks[kind]?.line == line {
                 next.inks[kind]?.widthMicrometres = micrometres
             }
             if run == .pen {
@@ -431,6 +444,25 @@ package protocol ToolPaletteStore: Sendable {
             if next.precisionEraser == old { next.precisionEraser = size }
             next.eraserWidths = set == seed.eraser ? nil : set
         }
+        record = next
+    }
+
+    /// One of the bar's widths drawn solid, dashed or dotted, by `resize`'s
+    /// rule: for every tool that shares the set, and with it each that sat on
+    /// the width.
+    package func setLine(_ line: LineLook, on width: ToolWidth, in run: WidthRun) {
+        TNPrecondition.require(run != .eraser, "an eraser has no line")
+        var next = record
+        let widths = next.widths
+        var set = run == .pen ? widths.penLines : widths.highlighterLines
+        let old = set[width.index], size = (run == .pen ? widths.pen : widths.highlighter)[width.index]
+        guard old != line else { return }
+        set[width.index] = line
+        for kind in InkKind.allCases where kind.widthRun == run && next.inks[kind]?.widthMicrometres == size && next.inks[kind]?.line == old {
+            next.inks[kind]?.line = line
+        }
+        let kept = set == ToolWidths.solid ? nil : set
+        if run == .pen { next.penLines = kept } else { next.highlighterLines = kept }
         record = next
     }
 

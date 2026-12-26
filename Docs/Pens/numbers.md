@@ -27,6 +27,9 @@ a page are drawn with these, so changing one is a new brush version.
 | `Δ` | 0.75, 0.75, 0.6, 1 | point: spacing of the fountain, ball, brush and highlighter |
 | `X` | 48 | most steps in a piece |
 | `U`, least, most | 6, 10, 32 | sides of a disc |
+| `I₁`, `I₂`, dashed | 3, 7 | widths: how long a dash is between its end centres, and from one's start to the next's |
+| `I₁`, `I₂`, dotted | 0, 2 | the same |
+| `I₀` | 0.25 | point: the least width a pattern is measured in |
 | predictions drawn | 1 | of those the Pencil gives with each sample |
 
 ## Versions 1 and 2

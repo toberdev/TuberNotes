@@ -401,10 +401,10 @@ struct ToolPaletteTests {
         // record opens on the built-in whole: no field is patched from it.
         let data = try PropertyListEncoder().encode(ToolPaletteRecord.builtIn)
         let plist = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
-        // Every field but the three sets of widths, the eraser's options, how
+        // Every field but the three sets of widths and the two of their lines, the eraser's options, how
         // text is typed, paint bucket's color, tape's and the last note's, and
         // the look of the last shape and the last arrow, which are optional and written only once a person sets one: nil is no key.
-        #expect(plist.count == Mirror(reflecting: ToolPaletteRecord.builtIn).children.count - 10)
+        #expect(plist.count == Mirror(reflecting: ToolPaletteRecord.builtIn).children.count - 12)
         for key in plist.keys {
             var short = plist
             short.removeValue(forKey: key)

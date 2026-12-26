@@ -72,6 +72,9 @@ const QUAD_SLACK: f32 = 1.5;
 /// fill's is its outline (`fill.rs`): points of no width, a ring at a time.
 pub struct InkCurve {
     pub knots: Vec<InkKnot>,
+    /// Whether a dash begins at each point; empty for a solid line. The points
+    /// are only those with ink, so between two dashes there are none.
+    begins: Vec<bool>,
     /// Where each ring of a fill starts in `knots`; empty for a line.
     pub(crate) rings: Vec<u32>,
     grid: std::sync::OnceLock<Grid>,
@@ -132,7 +135,7 @@ impl Grid {
 impl InkCurve {
     pub fn new(knots: Vec<InkKnot>) -> InkCurve {
         assert!(!knots.is_empty(), "a curve has no points");
-        InkCurve { knots, rings: Vec::new(), grid: std::sync::OnceLock::new(), lengths: std::sync::OnceLock::new() }
+        InkCurve { knots, begins: Vec::new(), rings: Vec::new(), grid: std::sync::OnceLock::new(), lengths: std::sync::OnceLock::new() }
     }
 
     /// The curve of a stroke record that passes its check.
@@ -140,8 +143,24 @@ impl InkCurve {
         let mut curve = InkCurve::new(record_curve(brush, points));
         if brush.kind == INK_FILL {
             curve.rings = ring_starts(points);
+        } else if brush.line() != InkLine::Solid {
+            (curve.knots, curve.begins) = dash::dashes(brush.line(), brush.style().width, &curve.knots);
         }
         curve
+    }
+
+    /// Whether the line is broken before point `i`: another dash begins there.
+    fn is_broken_before(&self, i: usize) -> bool {
+        self.begins.get(i).is_some_and(|&begins| begins)
+    }
+
+    /// The dashes, each its own piece; a solid line whole.
+    fn dashes(&self) -> Vec<Vec<InkKnot>> {
+        if self.begins.is_empty() {
+            return vec![self.knots.clone()];
+        }
+        let starts = || (0..self.knots.len()).filter(|&i| i == 0 || self.begins[i]);
+        starts().zip(starts().skip(1).chain([self.knots.len()])).map(|(from, to)| self.knots[from..to].to_vec()).collect()
     }
 
     pub fn is_fill(&self) -> bool {
@@ -417,7 +436,7 @@ pub fn mask(curve: &InkCurve, areas: &[InkArea], places: &[InkPlace]) -> InkShap
         return InkShape { pieces: Vec::new(), cuts: Vec::new(), capsules: Vec::new(), left: Vec::new(), area };
     }
     if areas.is_empty() {
-        return InkShape { pieces: vec![knots.clone()], cuts: Vec::new(), capsules: Vec::new(), left: vec![true; n], area: None };
+        return InkShape { pieces: curve.dashes(), cuts: Vec::new(), capsules: Vec::new(), left: vec![true; n], area: None };
     }
     let mut taken = vec![false; n];
     let mut covered = vec![false; n];
@@ -460,11 +479,13 @@ pub fn mask(curve: &InkCurve, areas: &[InkArea], places: &[InkPlace]) -> InkShap
     let open = |j: usize| !taken[j] && !covered[j];
     // A covered point next to one with ink left stays, to carry the line to
     // the cut's edge, where the capsules carve it.
-    let kept: Vec<bool> = (0..n).map(|i| open(i) || (!taken[i] && ((i > 0 && open(i - 1)) || (i + 1 < n && open(i + 1))))).collect();
+    let joined = |i: usize| i > 0 && i < n && !curve.is_broken_before(i);
+    let kept: Vec<bool> = (0..n).map(|i| open(i) || (!taken[i] && ((joined(i) && open(i - 1)) || (joined(i + 1) && open(i + 1))))).collect();
 
     reaches.sort_unstable();
     reaches.dedup();
     let carving = !reaches.is_empty();
+    let is_dot = |i: usize| curve.is_broken_before(i) && (i + 1 == n || curve.is_broken_before(i + 1));
     let mut out_capsules: Vec<InkCapsule> = Vec::new();
     let mut pieces = Vec::new();
     let mut cuts = Vec::new();
@@ -472,8 +493,10 @@ pub fn mask(curve: &InkCurve, areas: &[InkArea], places: &[InkPlace]) -> InkShap
     let mut piece_cuts: Vec<InkKnotCut> = Vec::new();
     let mut at = 0usize;
     let mut previous: Option<(Vec<u32>, InkKnotCut)> = None;
-    let end_piece = |piece: &mut Vec<InkKnot>, piece_cuts: &mut Vec<InkKnotCut>, pieces: &mut Vec<Vec<InkKnot>>, cuts: &mut Vec<Vec<InkKnotCut>>| {
-        if piece.len() > 1 {
+    let end_piece = |piece: &mut Vec<InkKnot>, piece_cuts: &mut Vec<InkKnotCut>, pieces: &mut Vec<Vec<InkKnot>>, cuts: &mut Vec<Vec<InkKnotCut>>, is_dot: bool| {
+        // One point left of a longer line is a crumb of it, and a dot is a
+        // whole dash.
+        if piece.len() > 1 || (piece.len() == 1 && is_dot) {
             pieces.push(std::mem::take(piece));
             if carving {
                 cuts.push(std::mem::take(piece_cuts));
@@ -487,9 +510,11 @@ pub fn mask(curve: &InkCurve, areas: &[InkArea], places: &[InkPlace]) -> InkShap
         while at < reaches.len() && reaches[at].0 as usize == i {
             at += 1;
         }
-        if !kept[i] {
-            end_piece(&mut piece, &mut piece_cuts, &mut pieces, &mut cuts);
+        if !kept[i] || curve.is_broken_before(i) {
+            end_piece(&mut piece, &mut piece_cuts, &mut pieces, &mut cuts, i > 0 && is_dot(i - 1));
             previous = None;
+        }
+        if !kept[i] {
             continue;
         }
         piece.push(knots[i]);
@@ -508,7 +533,7 @@ pub fn mask(curve: &InkCurve, areas: &[InkArea], places: &[InkPlace]) -> InkShap
             previous = Some((list, cut));
         }
     }
-    end_piece(&mut piece, &mut piece_cuts, &mut pieces, &mut cuts);
+    end_piece(&mut piece, &mut piece_cuts, &mut pieces, &mut cuts, is_dot(n - 1));
     InkShape { pieces, cuts, capsules: out_capsules, left: (0..n).map(open).collect(), area: None }
 }
 

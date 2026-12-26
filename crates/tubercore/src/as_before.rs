@@ -981,6 +981,7 @@ fn version_sums(version: u32) -> Vec<[f64; 7]> {
                 pressure_sensitivity: setting(defaults.pressure_sensitivity),
                 tip_flatness: setting(defaults.tip_flatness),
                 stabilization: setting(defaults.stabilization),
+                line: INK_LINE_SOLID,
             };
             for samples in &inputs {
                 let mut stroke = InkStroke::new(brush.style());

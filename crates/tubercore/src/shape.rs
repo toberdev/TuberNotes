@@ -1865,7 +1865,7 @@ mod tests {
 
     #[test]
     fn the_samples_draw_the_shape_and_a_closed_one_overlaps_its_start_by_its_tapers() {
-        let mut brush = InkBrush { kind: InkPenKind::Fountain as u32, version: BRUSH_VERSION, rgba: 0xFF, width_um: 450, tip_sharpness: 500, pressure_sensitivity: 500, tip_flatness: 0, stabilization: 1000 };
+        let mut brush = InkBrush { kind: InkPenKind::Fountain as u32, version: BRUSH_VERSION, rgba: 0xFF, width_um: 450, tip_sharpness: 500, pressure_sensitivity: 500, tip_flatness: 0, stabilization: 1000, line: INK_LINE_SOLID };
         let like = InkSample { x: 0.0, y: 0.0, t: 5.0, force: 0.3, altitude: 1.0, azimuth: 0.0, roll: 0.0 };
         let square = HeldShape::new(
             ShapeKind::Rectangle,

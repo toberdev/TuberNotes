@@ -138,9 +138,11 @@ struct GoodNotesPage {
     /// 300 points a second, and a ruled line's samples are a second apart, which
     /// is how a held shape's are known (`InkStroke.isHeldShape`).
     private mutating func draw(
-        _ points: [CGPoint], width: Double, widths: [Double]? = nil, color: GoodNotesFile.Color, tool: GoodNotesFile.Stroke.Tool = .pen, isRuled: Bool = false
+        _ points: [CGPoint], width: Double, widths: [Double]? = nil, color: GoodNotesFile.Color, tool: GoodNotesFile.Stroke.Tool = .pen, isRuled: Bool = false,
+        line: LineLook = .solid
     ) -> Bool {
-        let (pen, forces) = Self.pen(tool, color, width: width, widths: widths)
+        var (pen, forces) = Self.pen(tool, color, width: width, widths: widths)
+        pen.line = line
         let units = points.map { CGPoint(x: ($0.x * StrokeSample.positionUnits).rounded(), y: ($0.y * StrokeSample.positionUnits).rounded()) }
         // Inside what a sample can hold, with room to be moved, and as many
         // as ten minutes of writing would have.
@@ -307,8 +309,9 @@ struct GoodNotesPage {
         switch item {
         case .stroke(let stroke):
             let (points, widths) = Self.points(along: stroke)
-            guard draw(points, width: stroke.width, widths: widths, color: stroke.color, tool: stroke.tool, isRuled: stroke.isRuled) else { return note(.lines) }
-            if stroke.isDashed { note(.dashes) }
+            guard draw(points, width: stroke.width, widths: widths, color: stroke.color, tool: stroke.tool, isRuled: stroke.isRuled, line: stroke.line) else { return note(.lines) }
+            // An import before there were dashed lines drew it solid.
+            if isLookedAt, stroke.line != .solid { note(.dashes) }
             if stroke.tool == .pencil { note(.pencil) }
         case .tape(let tape):
             if let placed = Self.strip(over: tape) {

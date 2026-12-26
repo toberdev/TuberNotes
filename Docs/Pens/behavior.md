@@ -435,7 +435,8 @@ typedef struct { uint32_t kind; float width_mm, tip_sharpness, pressure_sensitiv
                  tip_flatness, stabilization; } InkPenSettings;
 typedef struct { uint32_t t; int32_t x, y; uint16_t force, altitude, azimuth, roll; } InkPoint;
 typedef struct { uint32_t kind, version, rgba, width_um; uint16_t tip_sharpness,
-                 pressure_sensitivity, tip_flatness, stabilization; } InkBrush;
+                 pressure_sensitivity, tip_flatness, stabilization;
+                 uint32_t line; } InkBrush;             // 0 solid, 1 dashed, 2 dotted
 
 InkPenSettings ink_pen_defaults(uint32_t kind);
 float          ink_pen_width_preset(uint32_t kind, size_t index);   // index 0 to 2
@@ -486,6 +487,29 @@ They use these from it, and the crate's public names must include all but the la
 
 `curve_mesh` in `record.rs` turns points into the triangles of section 8 and calls the
 engine's own disc and join to do it. It will need a small change to call the new ones.
+
+---
+
+## 10. Dashed and dotted lines
+
+A page's brush says whether its line is solid, dashed or dotted, in every version. The
+line itself is the solid one's to the last bit: the same guide points, widths, tapers and
+curve. Only which stretches of it have ink differs.
+
+- The pattern is measured along the curve's points, from the stroke's first, in `W`. A
+  dash goes from one centre to another `I₁` further on, and the next begins `I₂` after it
+  began. A dot is a dash of no length, one disc. The ends are the discs' own round ones,
+  so a dash looks `W` longer than that and the gap after it `W` shorter.
+- Where a dash begins or ends between two points, there is a disc between them, its
+  half-width between theirs.
+- `W` is never taken under `I₀`.
+- The pattern goes by `W` and not by how wide the line is there: the end taper changes
+  that when the pen lifts, and the dashes would move.
+- Only what came before a point decides whether it has ink, so ink settles when the solid
+  line's does, and the line drawn again has its dashes where they were.
+- Each dash is a piece of its own: the triangles of the pieces, one after another, are
+  the settled ones. An erase takes discs and never moves a dash.
+- The live line may end short of the newest sample, in a gap.
 
 ---
 

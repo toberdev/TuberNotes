@@ -287,13 +287,15 @@ extension GoodNotesFile.Color {
 extension GoodNotesFile.Item {
     /// The ink that is left of `stroke`, a line for each part of it, moved by
     /// `move` from where it lies on its page. `color` is the one it is drawn
-    /// in there.
+    /// in there. GoodNotes has dashes and dots for a line of one width; one
+    /// whose width changes goes as its dashes, a line each.
     package static func strokes(_ stroke: InkStroke, color: RGBA8, moved move: CGAffineTransform = .identity) -> [GoodNotesFile.Item] {
         let affine = stroke.transform.affine.concatenating(move)
         let scale = abs(affine.a * affine.d - affine.b * affine.c).squareRoot()
         let isHighlighter = stroke.pen.kind.isHighlighter
         let color = GoodNotesFile.Color(color, opacity: isHighlighter ? PenKind.highlighterOpacity : 1)
-        return stroke.leanLines.map { knots in
+        let hasOneWidth = isHighlighter || stroke.pen.kind == .ball, line = hasOneWidth ? stroke.pen.line : .solid
+        return (hasOneWidth ? stroke.solid : stroke).leanLines.map { knots in
             let (curves, widths) = Self.curves(through: knots.map { knot in
                 (CGPoint(x: Double(knot.x), y: Double(knot.y)).applying(affine), 2 * Double(knot.r) * scale)
             })
@@ -302,7 +304,8 @@ extension GoodNotesFile.Item {
             let isEven = isHighlighter || wide <= thin * 1.01
             return .stroke(GoodNotesFile.Stroke(
                 start: CGPoint(x: Double(knots[0].x), y: Double(knots[0].y)).applying(affine), curves: curves,
-                width: isEven ? (thin + wide) / 2 : wide, widths: isEven ? nil : widths, color: color, tool: isHighlighter ? .highlighter : .pen, isRuled: false, isDashed: false
+                width: isEven ? (thin + wide) / 2 : wide, widths: isEven ? nil : widths, color: color, tool: isHighlighter ? .highlighter : .pen, isRuled: false,
+                line: line
             ))
         }
     }
@@ -379,8 +382,18 @@ extension StrokePoints {
             var body = Self.even[0] + number(2 as UInt16)
             body.append(Float(GoodNotesWriter.units(stroke.width)))
             body += array(begins) + rows([units(stroke.start)]) + rows(stroke.curves.map { units($0.control) + units($0.end) })
-            // No dashes.
-            body += number(1 as UInt16) + number(0 as UInt32)
+            // How long a dash is and how long the gap after it, for the ends
+            // are round: each a float in eight bytes.
+            let dashes: [Double] = switch stroke.line {
+            case .solid: []
+            case .dashed: [3, 4]
+            case .dotted: [0, 2]
+            }
+            body += number(1 as UInt16) + number(UInt32(dashes.count))
+            for dash in dashes {
+                body.append(Float(GoodNotesWriter.units(dash * stroke.width)))
+                body += number(0 as UInt32)
+            }
             return whole(body)
         }
         let radii = widths.map { Float(GoodNotesWriter.units($0 / 2)) }

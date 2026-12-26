@@ -255,7 +255,7 @@ struct GoodNotesFileTests {
             written.map { time in
                 ImportTimes.Thing(time.map { .stroke(.init(
                     start: .zero, curves: [], width: 1, widths: nil, color: .init(red: 0, green: 0, blue: 0, alpha: 1), tool: .pen,
-                    isRuled: false, isDashed: false, written: $0
+                    isRuled: false, line: .solid, written: $0
                 )) } ?? .image(.init(attachment: "", frame: .zero, angle: 0)))
             }
         }
@@ -284,15 +284,16 @@ struct GoodNotesFileTests {
         }
     }
 
-    @Test("A dashed line is known by its dashes")
+    @Test("A dashed line is known by its dashes, and a dotted one by dots")
     func dashes() throws {
         let fixture = GoodNotesFixture(pages: [.init(order: "a", elements: [
             GoodNotesFixture.stroke(from: (11, 22), [((22, 22), (33, 44))], depth: 1, dashes: [10.9, 14.5]),
             GoodNotesFixture.stroke(from: (11, 22), [((22, 22), (33, 44))], depth: 2),
             GoodNotesFixture.stroke(from: (11, 22), [((22, 22), (33, 44))], depth: 3, isOlder: true),
+            GoodNotesFixture.stroke(from: (11, 22), [((22, 22), (33, 44))], depth: 4, dashes: [0, 7]),
         ])])
         let file = try GoodNotesFile(fixture.data)
-        #expect(strokes(try file.content(of: file.pages[0])).map(\.isDashed) == [true, false, false])
+        #expect(strokes(try file.content(of: file.pages[0])).map(\.line) == [.dashed, .solid, .solid, .dotted])
     }
 
     @Test("A file that is no notebook, an empty one and a damaged one are each refused for what they are")
@@ -789,9 +790,12 @@ struct GoodNotesImportTests {
         #expect(made.differences == [
             ImportDifference(.things, 1, on: ids[2]), ImportDifference(.papers, 1, on: ids[2]), ImportDifference(.recordings, 2),
             ImportDifference(.outline, 2, on: ids[1]),
-            ImportDifference(.changes, 1, on: ids[1]), ImportDifference(.dashes, 3, on: ids[1]), ImportDifference(.pencil, 1, on: ids[1]),
+            ImportDifference(.changes, 1, on: ids[1]), ImportDifference(.pencil, 1, on: ids[1]),
             ImportDifference(.links, 1, on: ids[2]),
         ])
+        // The dashed lines and the dotted one came in as they were.
+        let lines = try await pages(made, in: library).map { page in page.ink.strokes.map(\.pen.line) }
+        #expect(lines == [[.solid], [.dashed, .dotted, .solid], [.dashed]])
 
         var board = GoodNotesFixture(pages: [.init(order: "a", size: nil), .init(order: "b", size: nil)])
         board.extraEvents = [GoodNotesFixture.change(board.pages[1].id, kind: 64, to: Proto().string(1, "Heart"), count: 1)]

@@ -24,13 +24,13 @@ enum Golden {
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/Golden", isDirectory: true)
     /// The space's schema version (`SCHEMA_VERSION` in `crates/tubercore`).
-    static let schema = 9
+    static let schema = 10
     static let current = corpus(schema)
     static func corpus(_ version: Int) -> URL { directory.appendingPathComponent("v\(version)", isDirectory: true) }
     /// Those that hold one library, but for what the later number added, so
-    /// that the same tests read them all. 7 and 8 are what a real library was
+    /// that the same tests read them all. 7, 8 and 9 are what a real library was
     /// left at.
-    static let alike = [7, 8, schema]
+    static let alike = [7, 8, 9, schema]
     /// `layers` as the corpus at `version` has them: 8 added the table.
     static func held(_ layers: [Layer], at version: Int) -> [Layer] { version < 8 ? layers.filter { $0.table == nil } : layers }
     static let manifestName = "manifest.sha256"
@@ -412,6 +412,18 @@ enum Golden {
         let units = StrokeSample.positionUnits
         let places = erasedAlong.map { EraseArea.Place(x: Int32(($0.x * units).rounded()), y: Int32(($0.y * units).rounded())) }
         return stroke.erasing(EraseArea(radius: UInt32(20 * units), places: places, kind: .standard), replacingLast: false)
+    }
+
+    /// The dashed line and the dotted one on Blank's first page, the first cut
+    /// by the standard eraser: 10 added them.
+    static func dashed(at version: Int) throws -> [InkStroke] {
+        guard version >= 10 else { return [] }
+        return try [(InkKind.ball, LineLook.dashed, 580.0), (.fountain, .dotted, 600)].map { kind, line, y in
+            var pen = try pen(kind, .thick)
+            pen.line = line
+            let stroke = InkStroke.drawn(pen, through: TestInk.polyline([CGPoint(x: 72, y: y), CGPoint(x: 420, y: y)]))
+            return line == .dotted ? stroke : TestInk.erased(stroke, along: [CGPoint(x: 232, y: y)], radius: 20)
+        }
     }
 
     /// Paint bucket's two on Blank's first page, beside its lines: one round
@@ -857,6 +869,35 @@ struct GoldenCorpusTests {
         #expect(try await SpaceStore(base: scratch.root).loadWhiteboard(Golden.whiteboard).boards.map(\.ground) == [ground] + Golden.grounds.dropFirst())
     }
 
+    @Test("A dashed line drawn in a library a build at schema 9 wrote changes nothing else in it, object by object, and it opens again")
+    func versionNineTakesDashes() async throws {
+        let scratch = try Golden.copy("golden-v9", of: Golden.corpus(9))
+        func objects() async throws -> [UUID: SpaceNode] {
+            let store = try LibraryStore(base: scratch.root)
+            var all = try await store.space.nodes(of: await store.space.root)
+            for item in try await store.listTree(under: "") where item.kind == .notebook { all += try await store.space.nodes(of: try #require(item.notebookID).raw) }
+            all += try await store.space.nodes(of: Golden.whiteboard.raw)
+            return Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+        }
+        let before = try await objects(), dashed = try Golden.dashed(at: 10)
+        let page: PageID
+        do {
+            let library = Library(store: try LibraryStore(base: scratch.root)), blank = try await checkedOut(Golden.blank, in: library)
+            page = blank.pageIDs[0]
+            let was = try #require(await blank.revision(of: page)).ink
+            blank.inkChanged(on: page, Ink(strokes: was.strokes + dashed))
+            let closed = await blank.close()
+            #expect(closed == .clean)
+            library.release(Golden.blank)
+        }
+        let after = try await objects()
+        for (id, node) in before where id != page.raw { #expect(after[id] == node, "\(node.kind) \(id) changed") }
+        // The two and what was erased of the first.
+        #expect(after.values.filter { before[$0.id] == nil }.map(\.kind).sorted() == ["erase", "stroke", "stroke"])
+        let bytes = try await LibraryStore(base: scratch.root).notebookStore(at: Golden.blank).loadPage(page)
+        #expect(try bytes.faults.isEmpty && Ink(data: #require(bytes.inkArchive)).strokes.suffix(2).map(\.pen) == dashed.map(\.pen))
+    }
+
     @Test("My notes read back beside the page and the board they were written beside, and are on neither")
     func asidesRead() async throws {
         let (scratch, blank) = try await notebook(Golden.blank)
@@ -1019,7 +1060,7 @@ struct GoldenCorpusTests {
         return (scratch, try await LibraryStore(base: scratch.root).notebookStore(at: path))
     }
 
-    @Test("Blank reads back as flow 1 wrote it: four papers, every ink, two fills, a note, tape, sticky notes, text in every style, links, shapes and arrows, marks, page two in view", arguments: Golden.alike)
+    @Test("Blank reads back as flow 1 wrote it: four papers, every ink, a dashed line and a dotted one, two fills, a note, tape, sticky notes, text in every style, links, shapes and arrows, marks, page two in view", arguments: Golden.alike)
     func blankReads(version: Int) async throws {
         let (scratch, store) = try await notebook(Golden.blank, at: version)
         defer { withExtendedLifetime(scratch) {} }
@@ -1035,10 +1076,14 @@ struct GoldenCorpusTests {
         #expect(pages.allSatisfy { $0.faults.isEmpty })
 
         // Every ink at every width, then the stroke the pixel eraser cut, the
-        // one that ran off the page and paint bucket's two.
+        // one that ran off the page, the dashed two and paint bucket's.
         let strokes = try Ink(data: try #require(pages[0].inkArchive)).strokes
         let pens = try Golden.everyPen()
-        try #require(strokes.count == pens.count + 2 + Golden.fills.count)
+        let dashed = try Golden.dashed(at: version)
+        try #require(strokes.count == pens.count + 2 + dashed.count + Golden.fills.count)
+        for (stroke, wrote) in zip(strokes.dropFirst(pens.count + 2), dashed) {
+            #expect(stroke.pen == wrote.pen && stroke.drawn.pieces == wrote.drawn.pieces && stroke.drawn.pieces.count > 20)
+        }
         for (stroke, pen) in zip(strokes, pens) {
             #expect(stroke.pen == pen)
             // The version when the corpus was written, whatever this build
@@ -1533,6 +1578,7 @@ struct GoldenCorpusGenerator {
             .fountain, .medium, from: (72, 560), to: (420, 560), erasedAlong: [CGPoint(x: 72, y: 560), CGPoint(x: 232, y: 560)]
         ))
         strokes.append(try Golden.line(.fountain, .medium, from: (480, 700), to: (700, 860)))
+        strokes += try Golden.dashed(at: Golden.schema)
         let units = StrokeSample.positionUnits, newest = strokes.map(\.created).max() ?? 0
         let fills = Golden.fills.enumerated().map { n, fill in
             TestInk.fill(fill.rings.map { $0.map { CGPoint(x: Double($0.x), y: Double($0.y)) } }, color: fill.color, created: newest + 1 + Int64(n))
