@@ -23,21 +23,38 @@ final class ElementsUITests: XCTestCase {
         XCTAssertEqual(order(), names, said, line: line)
     }
 
-    /// By where it is: with the iPad on its side a tile is said not to be
-    /// touchable.
-    private func middle(of name: String) -> XCUICoordinate { tile(name).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)) }
+    /// By where it is, once it stands still there.
+    private func middle(of name: String, line: UInt = #line) -> XCUICoordinate {
+        guard let frame = tile(name).frameAtRest(in: app) else {
+            XCTFail("\(name) never stood still on the screen", line: line)
+            return app.place(.zero)
+        }
+        return app.place(CGPoint(x: frame.midX, y: frame.minY + frame.height * 0.3))
+    }
 
-    /// Again, three times at most, while nothing has come of it: on a busy Mac
-    /// the finger can be gone before the tile is in it.
-    private func carry(_ name: String, to other: String) {
-        let was = order()
+    /// Slowly: held this long a tile has its menu up, and it is the finger
+    /// moving on that picks it up instead, which a busy Mac sees late. Again,
+    /// three times at most, while nothing has come of it: iPadOS calls a drag
+    /// off when the app takes over a quarter of a second to answer the finger
+    /// lifting, and everything is then as it was.
+    private func carry(_ name: String, to place: () -> XCUICoordinate, until came: () -> Bool) {
         for _ in 0..<3 {
-            middle(of: name).press(forDuration: 0.6, thenDragTo: middle(of: other), withVelocity: 200, thenHoldForDuration: 0.8)
-            let until = Date().addingTimeInterval(5)
+            middle(of: name).press(forDuration: XCUIApplication.pickUp, thenDragTo: place(), withVelocity: 100, thenHoldForDuration: 2)
+            let until = Date().addingTimeInterval(8)
             while Date() < until {
-                if order() != was { return }
+                if came() { return }
                 RunLoop.current.run(until: Date().addingTimeInterval(0.2))
             }
+            if app.buttons["Rename"].firstMatch.exists { app.place(CGPoint(x: 20, y: app.frame.midY)).tap() }
+        }
+    }
+
+    private func carry(_ name: String, to other: String) {
+        let was = order()
+        // One in the hand is not among them.
+        carry(name, to: { middle(of: other) }) {
+            let now = order()
+            return now.count == was.count && now != was
         }
     }
 
@@ -60,8 +77,8 @@ final class ElementsUITests: XCTestCase {
 
             // On the page it is still put there, and the order stays.
             let page = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.45))
-            middle(of: first).press(forDuration: 0.6, thenDragTo: page, withVelocity: 300, thenHoldForDuration: 0.5)
-            XCTAssertTrue(app.buttons["Duplicate"].waitForExistence(timeout: 10), "on the page, and selected")
+            carry(first, to: { page }) { app.buttons["Duplicate"].exists }
+            XCTAssertTrue(app.buttons["Duplicate"].exists, "on the page, and selected")
             expect([second, first, last], "and nothing moved")
         }
         XCUIDevice.shared.orientation = .portrait
