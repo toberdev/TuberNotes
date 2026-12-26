@@ -124,6 +124,25 @@ final class PresentCanvasTests: HostingSuite {
         _ = runtime.retireAll()
     }
 
+    @Test("The other screen asks for no frames once nothing has changed for a while, and has the next stroke all the same")
+    func restsBetweenChanges() async throws {
+        let reporter = RecordingReporter()
+        let (runtime, pages, screen) = presented(reporter)
+        let canvas = try #require(runtime.canvases[pages[0]]), renderer = canvas.surface.renderer
+        runtime.apply(environment())
+        try await onScreen(screen, pages[0])
+        let glass = try #require(screen.surfaceForTesting).glass
+        try await waitUntil { renderer.isResting(glass) }
+        #expect(!renderer.isResting(canvas.surface.glass))
+        penDown(on: canvas, at: CGPoint(x: 100, y: 500))
+        penMoves(on: canvas, through: (1..<30).map { CGPoint(x: 100 + Double($0) * 12, y: 500) })
+        #expect(!renderer.isResting(glass))
+        penUp(on: canvas, at: CGPoint(x: 460, y: 500))
+        // It rests again only once it has drawn the stroke.
+        try await waitUntil { renderer.isResting(glass) }
+        _ = runtime.retireAll()
+    }
+
     @Test("Ink is there as it is drawn; the point under a hovering pen and the eraser's ring are the iPad's alone; the laser is on both")
     func whatIsThere() async throws {
         let reporter = RecordingReporter()

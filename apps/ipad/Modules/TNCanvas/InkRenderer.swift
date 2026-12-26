@@ -182,13 +182,11 @@ final class InkRenderer: @unchecked Sendable {
         lock.withLock { frameOwed = true }
     }
 
-    /// Whether anybody sees what `view` shows. One nobody does rests while it
-    /// owes no frame, and is told so by `rests`: a page beside the one read
-    /// has nothing to ask the system for a frame for.
-    func setSeen(_ isSeen: Bool, in view: InkGlass) {
+    /// How soon `view` rests once it owes no frame. It is told so by `rests`.
+    func setRest(_ rest: InkGlass.Rest, of view: InkGlass) {
         lock.withLock {
-            view.isSeen = isSeen
-            if isSeen { view.wake() }
+            view.rest = rest
+            if rest != .atOnce { view.wake() }
         }
     }
 
@@ -846,7 +844,7 @@ final class InkRenderer: @unchecked Sendable {
         let glass = view ?? self.glass
         return lock.withLock {
             guard glass.frameOwed else {
-                glass.restIfUnseen()
+                glass.owedNothing()
                 return false
             }
             let latest = Date(timeIntervalSinceNow: Self.courtesy)
@@ -1443,6 +1441,13 @@ final class InkRenderer: @unchecked Sendable {
 final class InkGlass: @unchecked Sendable {
     enum Purpose { case page, closeUp, audience }
 
+    /// When a view that owes no frame stops asking for them. The one the hand
+    /// is on never does, so that a stroke is never a frame late. One that is
+    /// only seen does after a while, and one nobody sees at once.
+    enum Rest { case never, afterAWhile, atOnce }
+    /// The while, in frames: a second of a page's at 60 a second.
+    static let aWhile = 60
+
     let purpose: Purpose
     /// The zoom window's, which shows `CompositeDetail`s of its own.
     var isCloseUp: Bool { purpose == .closeUp }
@@ -1458,7 +1463,9 @@ final class InkGlass: @unchecked Sendable {
     fileprivate var frameOwed = true {
         didSet { if frameOwed { wake() } }
     }
-    fileprivate var isSeen = true
+    fileprivate var rest: Rest
+    /// Frames asked for in a row with nothing to draw.
+    fileprivate var quiet = 0
     fileprivate private(set) var isResting = false
     fileprivate var rests: (@Sendable (Bool) -> Void)?
     /// `targets` holds the page's ink as it is.
@@ -1476,15 +1483,21 @@ final class InkGlass: @unchecked Sendable {
     fileprivate var groundPitch: Float = 1, groundRadius: Float = 0, groundPixel: Float = 1
     fileprivate var groundPhase: SIMD2<Float> = .zero
 
-    fileprivate init(_ purpose: Purpose) { self.purpose = purpose }
+    fileprivate init(_ purpose: Purpose) {
+        self.purpose = purpose
+        rest = purpose == .audience ? .afterAWhile : .never
+    }
 
-    fileprivate func restIfUnseen() {
-        guard !isSeen, !isResting, let rests else { return }
+    fileprivate func owedNothing() {
+        guard !isResting, let rests else { return }
+        quiet += 1
+        guard rest == .atOnce || rest == .afterAWhile && quiet >= Self.aWhile else { return }
         isResting = true
         rests(true)
     }
 
     fileprivate func wake() {
+        quiet = 0
         guard isResting else { return }
         isResting = false
         rests?(false)

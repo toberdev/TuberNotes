@@ -918,8 +918,9 @@ becomes the first release when one is cut.
 
 ### Fixed
 
-- Pages out of sight no longer ask the system for frames all the time. With
-  several of them loaded on a busy iPad, that could quit the app.
+- Pages that aren't changing no longer ask the system for frames all the time, nor
+  does the other screen while you present. With several of them up on a busy iPad,
+  that could quit the app.
 - The tool wheel opens every time you squeeze or double-tap for it, also while
   the last one is still up. Before, a second squeeze showed nothing, and what
   was there took the Pencil's taps.

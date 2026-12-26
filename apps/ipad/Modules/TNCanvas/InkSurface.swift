@@ -26,10 +26,9 @@ final class InkSurfaceView: UIView {
     private enum Running { case notYet, running, stopped }
     private var running = Running.notYet
 
-    /// Whether the page is on the screen. One that isn't is drawn as it
-    /// changes and asks for no frames between.
-    var isSeen = true {
-        didSet { if isSeen != oldValue { renderer.setSeen(isSeen, in: glass) } }
+    /// How soon the page stops asking for frames while nothing on it changes.
+    var rest = InkGlass.Rest.never {
+        didSet { if rest != oldValue { renderer.setRest(rest, of: glass) } }
     }
 
     private var metalLayer: CAMetalLayer {
@@ -151,13 +150,13 @@ final class InkSurfaceView: UIView {
 /// spike, since removed, measured on an iPad, it was the steadiest, about
 /// 19 ms from sample to screen.
 ///
-/// The link of a page nobody sees is paused while the page owes no frame.
 /// Links that wake late put their frame off, which QuartzCore notes without
 /// its lock, and it quits the app if enough of them do as the main thread
 /// goes through the ones put off: `dispatch_deferred_display_links` counts
-/// them, makes room for so many, and then writes down more (iOS 26.5). It
-/// takes four links at the least, and a page with one on each side of it has
-/// three.
+/// them, makes room for so many and one at most besides, and then writes down
+/// more (iOS 26.5). One link alone never can, so while nothing changes only
+/// the page the hand is on has one going (`InkGlass.Rest`). Several pages
+/// that change at once still go together, and can still meet it.
 final class InkRenderThread: NSObject, CAMetalDisplayLinkDelegate, @unchecked Sendable {
     private let renderer: InkRenderer
     private let glass: InkGlass

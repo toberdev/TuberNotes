@@ -533,6 +533,7 @@ package final class PagedCanvasController: UIViewController, CanvasSurface, Page
             anchorOnCurrentPage(pulledBack: pulledBack)
         }
         refreshWindow()
+        noteRests()
         if let flight, let canvas = canvases[flight.page] {
             canvas.view.layoutIfNeeded()
             flight.land(in: view)
@@ -1947,7 +1948,7 @@ package final class PagedCanvasController: UIViewController, CanvasSurface, Page
         scrollView.addSubview(canvas.view)
         canvas.didMove(toParent: self)
         canvases[page] = canvas
-        canvas.surface.isSeen = pagesInView.contains(page)
+        canvas.surface.rest = rest(of: page)
         if descriptor.board != nil { pageDidZoom(page, to: canvas.camera.zoom) }
         if let placeholder = placeholders.removeValue(forKey: page) {
             placeholder.removeFromSuperview()
@@ -2623,6 +2624,7 @@ package final class PagedCanvasController: UIViewController, CanvasSurface, Page
         }
 
         currentPageID = settled
+        noteRests()
         moveSideTabs(to: true)
         refreshWindow()
         TNLog.event(.canvas, "current page \(settled)")
@@ -2652,7 +2654,7 @@ package final class PagedCanvasController: UIViewController, CanvasSurface, Page
         let shown = shownIndices().map { Array(order[$0]) } ?? []
         guard shown != pagesInView else { return }
         pagesInView = shown
-        for (page, canvas) in canvases { canvas.surface.isSeen = shown.contains(page) }
+        noteRests()
         for page in shown where pagesWaitingInView[page] == nil && !isShownWhole(page) {
             pagesWaitingInView[page] = PageSteps.begin(.shownWaiting)
             #if DEBUG
@@ -2662,6 +2664,15 @@ package final class PagedCanvasController: UIViewController, CanvasSurface, Page
             TNLog.event(.pages, "page \(page) came into view as \(what)")
         }
         endWaits()
+    }
+
+    /// The page read is where the hand comes down.
+    private func rest(of page: PageID) -> InkGlass.Rest {
+        !pagesInView.contains(page) ? .atOnce : page == currentPageID ? .never : .afterAWhile
+    }
+
+    private func noteRests() {
+        for (page, canvas) in canvases { canvas.surface.rest = rest(of: page) }
     }
 
     private func isDrawn(_ page: PageID) -> Bool {

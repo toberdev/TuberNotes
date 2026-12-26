@@ -195,7 +195,7 @@ final class PageLoadingTests: HostingSuite {
         await editor.close()
     }
 
-    @Test("A page out of sight rests once it has drawn, draws what changes on it, and is up again as it comes into view")
+    @Test("A page out of sight rests once it has drawn, one only in view after a while, and both draw what changes on them")
     func outOfSightRests() async throws {
         let editor = try await open(pages: 5, strokes: 2)
         let runtime = editor.runtime, ids = editor.notebook.pageIDs
@@ -203,7 +203,7 @@ final class PageLoadingTests: HostingSuite {
             runtime.canvases[ids[index]].map { $0.surface.renderer.isResting($0.surface.glass) }
         }
         try await waitUntil { isResting(1) == true }
-        #expect(isResting(0) == false, "the one in view never does: ink comes to it at any moment")
+        #expect(isResting(0) == false, "the one being read never does: ink comes to it at any moment")
 
         let beside = try #require(runtime.canvases[ids[1]]).surface.renderer
         beside.owe()
@@ -215,6 +215,18 @@ final class PageLoadingTests: HostingSuite {
         #expect(isResting(1) == false)
         try await waitUntil { isResting(0) == true && isResting(2) == true }
         #expect(isResting(1) == false)
+
+        // Two of them in view, and none turned to yet.
+        let (one, two) = (runtime.restingOffset(at: 1), runtime.restingOffset(at: 2))
+        runtime.scrollView.contentOffset = CGPoint(x: (one.x + two.x) / 2, y: (one.y + two.y) / 2)
+        #expect(isResting(2) == false, "it may be written on at once")
+        try await waitUntil { isResting(2) == true }
+        #expect(isResting(1) == false)
+        try #require(runtime.canvases[ids[2]]).surface.renderer.owe()
+        #expect(isResting(2) == false)
+        settle(runtime, at: 2)
+        try await waitUntil { isResting(1) == true }
+        #expect(isResting(2) == false)
         await editor.close()
     }
 
