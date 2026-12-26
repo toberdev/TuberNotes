@@ -29,12 +29,21 @@ final class ColorMenu {
         case toolbar
         /// The color in hand, after the toolbar's.
         case loose
+        /// The toolbar's again, over the menu's palettes.
+        case strip
         case menu(ColorPalette.ID)
         case box(ColorPalette.ID)
 
+        var isInMenu: Bool {
+            switch self {
+            case .strip, .menu: true
+            case .toolbar, .loose, .box: false
+            }
+        }
+
         var place: ColorBook.Place? {
             switch self {
-            case .toolbar: .toolbar
+            case .toolbar, .strip: .toolbar
             case .loose: nil
             case .menu(let id), .box(let id): .palette(id)
             }
@@ -73,6 +82,11 @@ final class ColorMenu {
     let book: ColorBook
     private(set) var making: Making?
     private(set) var carried: Carried?
+    /// The toolbar's colors are being chosen: a tap in the menu puts one there
+    /// or takes it off, and none is taken into the hand.
+    private(set) var isChoosing = false
+    /// Where the last one was taken off while choosing, for the next to go.
+    private(set) var gap: Int?
     private(set) var notice: Notice?
     /// How many menus are up: a notice is said in one that is.
     private(set) var menusUp = 0
@@ -100,6 +114,7 @@ final class ColorMenu {
     func wentAway() {
         menusUp -= 1
         if !isPicking { making = nil }
+        stopChoosing()
         // Said already, where the menu was.
         notice = nil
     }
@@ -176,16 +191,10 @@ final class ColorMenu {
         guard canUndo, let undo = notice?.undo else { return }
         book.adopt(undo.before)
         notice = nil
+        gap = nil
     }
 
     func dismiss(_ notice: Notice) { if self.notice == notice { self.notice = nil } }
-
-    func putOnToolbar(_ palette: ColorPalette) {
-        doing {
-            let kept = book.putOnToolbar(palette.id)
-            return kept.map { "On the toolbar. The old colors are in \($0)." } ?? "\(palette.name) is on the toolbar"
-        }
-    }
 
     func delete(_ palette: ColorPalette) {
         doing {
@@ -209,13 +218,36 @@ final class ColorMenu {
         }
     }
 
+    // MARK: Choosing the toolbar's
+
+    func chooseForToolbar() { isChoosing = true }
+
+    func stopChoosing() { (isChoosing, gap) = (false, nil) }
+
+    /// Off the toolbar, or onto it: where the last one came off, and otherwise
+    /// at its end. So one tap and another change a color for another in its
+    /// place. Only what a tap back wouldn't put right is said.
+    func choose(_ color: ToolColor) {
+        if let at = book.toolbar.firstIndex(where: { $0.color == color }) {
+            doing { book.takeOffToolbar(color).map { "Kept in \($0)" } }
+            gap = at
+        } else if book.putOnToolbar(color, at: gap) {
+            gap = nil
+        } else {
+            say("The toolbar has room for seven")
+        }
+    }
+
     // MARK: Carrying one
 
     /// The colors at `site` as they stand, or would if the one in hand were let
     /// go, with nil for the place it would take.
     func shown(at site: Site, _ colors: [ToolColor]) -> [ToolColor?] {
-        guard let carried, !carried.isLanding else { return colors }
         var shown: [ToolColor?] = colors
+        guard let carried, !carried.isLanding else {
+            if site == .strip, let gap { shown.insert(nil, at: min(gap, shown.count)) }
+            return shown
+        }
         let isHome = site.place != nil && site.place == carried.from.place
         switch carried.target {
         case .slot(let over, let index):
@@ -223,7 +255,8 @@ final class ColorMenu {
             // into a palette what is on the toolbar.
             let isCopied = (over.place == .toolbar) != (carried.from.place == .toolbar)
             if over.place == site.place || (isHome && !isCopied) { shown.removeAll { $0 == carried.color } }
-            if over == site { shown.insert(nil, at: min(index, shown.count)) }
+            // Over either of the toolbar's, there is room made on both.
+            if over == site || over.place == .toolbar && site.place == .toolbar { shown.insert(nil, at: min(index, shown.count)) }
         case .away:
             if isHome { shown.removeAll { $0 == carried.color } }
         case .back, .full:
@@ -236,6 +269,7 @@ final class ColorMenu {
 
     func carry(over target: Target) {
         guard let carried, !carried.isLanding, carried.target != target else { return }
+        gap = nil
         self.carried!.target = target
     }
 

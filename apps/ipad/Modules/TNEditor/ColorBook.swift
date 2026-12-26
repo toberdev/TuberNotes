@@ -74,12 +74,6 @@ package protocol ColorStore: Sendable {
     package func isOnToolbar(_ color: ToolColor) -> Bool { toolbar.contains { $0.color == color } }
     package func isInPalette(_ color: ToolColor) -> Bool { palettes.contains { $0.holds(color) } }
 
-    /// Whether the toolbar is this palette's colors, as Put on toolbar would
-    /// leave it.
-    package func isOnToolbar(_ palette: ColorPalette) -> Bool {
-        !palette.colors.isEmpty && toolbar.map(\.color) == palette.colors.prefix(Self.mostOnToolbar).map(\.color)
-    }
-
     /// What the bar over the keyboard offers. A color with no name of its own is
     /// called by its place.
     package var forTyping: TypingColors {
@@ -237,17 +231,6 @@ package protocol ColorStore: Sendable {
         var next = record
         let kept = keep(toolbar.filter { $0.color == color }, in: &next)
         edit(&next.toolbar, or: toolbar) { $0.removeAll { $0.color == color } }
-        record = next
-        return kept
-    }
-
-    /// Makes the toolbar this palette's first seven. What was there and is in
-    /// no palette is kept, as `takeOffToolbar` keeps it.
-    @discardableResult package func putOnToolbar(_ id: ColorPalette.ID) -> String? {
-        guard let palette = palette(id), !palette.colors.isEmpty else { return nil }
-        var next = record
-        let kept = keep(toolbar.filter { !palette.holds($0.color) }, in: &next)
-        next.toolbar = Array(palette.colors.prefix(Self.mostOnToolbar))
         record = next
         return kept
     }

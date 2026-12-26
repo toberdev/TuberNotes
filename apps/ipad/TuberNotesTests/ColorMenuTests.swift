@@ -106,6 +106,53 @@ struct ColorMenuTests {
         #expect(kept(.toolbar).count == 7 && menu.notice?.words == "The toolbar has room for seven")
     }
 
+    @Test("Choosing, a tap takes a color off the toolbar and the next goes where it was")
+    func choosing() {
+        menu.chooseForToolbar()
+        #expect(shown(.strip) == [1, 4, 9])
+        menu.choose(color(4))
+        #expect(kept(.toolbar) == [1, 9] && shown(.strip) == [1, 0, 9])
+        #expect(shown(.toolbar) == [1, 9], "the bar itself has no gap in it")
+        #expect(menu.notice == nil, "a tap puts it back")
+        menu.choose(color(2))
+        #expect(kept(.toolbar) == [1, 2, 9] && shown(.strip) == [1, 2, 9])
+        menu.choose(color(3))
+        #expect(kept(.toolbar) == [1, 2, 9, 3], "with no gap, at the end")
+        #expect(kept(.palette(one.id)) == [1, 2, 3] && kept(.palette(two.id)) == [3, 4])
+
+        // One no palette has is kept in one, which is said and can be undone.
+        menu.choose(color(9))
+        #expect(kept(.palette(one.id)) == [1, 2, 3, 9])
+        #expect(menu.notice?.words == "Kept in One" && menu.canUndo)
+        menu.undo()
+        #expect(kept(.toolbar) == [1, 2, 9, 3] && menu.gap == nil)
+
+        // Every one can come off.
+        for n in [1, 2, 9, 3] as [UInt32] { menu.choose(color(n)) }
+        #expect(kept(.toolbar).isEmpty)
+        for n in UInt32(20)..<27 { menu.choose(color(n)) }
+        menu.choose(color(1))
+        #expect(kept(.toolbar) == Array(20..<27) && menu.notice?.words == "The toolbar has room for seven")
+    }
+
+    @Test("Choosing ends with the menu, and the gap with a color carried")
+    func choosingEnds() {
+        menu.cameUp()
+        menu.chooseForToolbar()
+        menu.choose(color(1))
+        #expect(menu.gap == 0)
+        menu.lift(color(9), from: .strip)
+        menu.carry(over: .slot(.strip, 0))
+        #expect(menu.gap == nil)
+        #expect(shown(.strip) == [0, 4] && shown(.toolbar) == [0, 4], "room is made on the bar too")
+        _ = menu.letGo()
+        menu.landed()
+        #expect(kept(.toolbar) == [9, 4])
+        menu.choose(color(4))
+        menu.wentAway()
+        #expect(!menu.isChoosing && menu.gap == nil)
+    }
+
     @Test("What is under the finger: a place in a palette, the toolbar, the menu round them, or the page")
     func underTheFinger() throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -134,10 +181,10 @@ struct ColorMenuTests {
         floor.put(ColorFloor.Ground(view: grid, shape: .grid(2), reach: .zero), at: .menu(one.id), by: UUID())
         floor.covers[UUID()] = ColorFloor.Cover(view: panel)
 
-        let found = floor.color(at: CGPoint(x: 110 + side * 0.5, y: 120 + side * 1.5), in: { _ in true }, of: book, loose: nil)
+        let found = floor.color(at: CGPoint(x: 110 + side * 0.5, y: 120 + side * 1.5), in: { _ in true }, of: menu, loose: nil)
         #expect(found?.color == color(3) && found?.index == 2 && found?.site == .menu(one.id))
-        #expect(floor.color(at: CGPoint(x: 100 + side * 1.5, y: 10), in: { $0 == .toolbar }, of: book, loose: nil)?.color == color(4))
-        #expect(floor.color(at: CGPoint(x: 110 + side * 1.5, y: 120 + side * 1.5), in: { _ in true }, of: book, loose: nil) == nil)
+        #expect(floor.color(at: CGPoint(x: 100 + side * 1.5, y: 10), in: { $0 == .toolbar }, of: menu, loose: nil)?.color == color(4))
+        #expect(floor.color(at: CGPoint(x: 110 + side * 1.5, y: 120 + side * 1.5), in: { _ in true }, of: menu, loose: nil) == nil)
 
         let carried = ColorMenu.Carried(color: color(2), from: .menu(one.id))
         #expect(floor.target(at: CGPoint(x: 100 + side * 1.5, y: side + 10), for: carried, in: book) == .slot(.toolbar, 1))
@@ -145,6 +192,15 @@ struct ColorMenuTests {
         #expect(floor.target(at: CGPoint(x: 110 + side * 1.5, y: 120 + side * 1.5), for: carried, in: book) == .slot(.menu(one.id), 2))
         #expect(floor.target(at: CGPoint(x: 390, y: 390), for: carried, in: book) == .back)
         #expect(floor.target(at: CGPoint(x: 500, y: 500), for: carried, in: book) == .away)
+        // In the menu the toolbar's are found past the gap in them, and not at it.
+        let strip = add(CGRect(x: 110, y: 220, width: side * 7, height: side))
+        floor.put(ColorFloor.Ground(view: strip, shape: .grid(7), reach: .zero), at: .strip, by: UUID())
+        menu.chooseForToolbar()
+        menu.choose(color(4))
+        func inStrip(_ n: Double) -> ToolColor? { floor.color(at: CGPoint(x: 110 + side * (n + 0.5), y: 230), in: { $0 == .strip }, of: menu, loose: nil)?.color }
+        #expect(inStrip(0) == color(1) && inStrip(1) == nil && inStrip(2) == color(9))
+        menu.choose(color(4))
+        menu.stopChoosing()
         // The color in hand is not anywhere to be taken from.
         #expect(floor.target(at: CGPoint(x: 500, y: 500), for: ColorMenu.Carried(color: color(8), from: .loose), in: book) == .back)
 
@@ -204,7 +260,7 @@ struct ColorMenuTests {
         try await waitUntil { floor.grounds[.toolbar]?.view?.window === shown }
         for (index, color) in book.toolbar.enumerated() {
             let center = try #require(floor.grounds[.toolbar]?.center(of: index))
-            let found = floor.color(at: center, in: { $0 == .toolbar }, of: book, loose: nil)
+            let found = floor.color(at: center, in: { $0 == .toolbar }, of: workspace.colorMenu, loose: nil)
             #expect(found?.color == color.color && found?.index == index, "\(center) \(String(describing: floor.grounds[.toolbar]?.view))")
         }
         let run = try #require(floor.grounds[.toolbar]?.view)

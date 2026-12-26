@@ -26,6 +26,8 @@ becomes the first release when one is cut.
   every theme. Tap the palette button on the toolbar and take any of them,
   without putting it on the toolbar first. Hold a color and drag it to move it,
   put it on the toolbar or take it off.
+- Choose which colors are on the toolbar, one at a time and up to seven: tap
+  Choose colors in the color menu, or hold a color on the toolbar.
 - Make a color off a chart, two sliders or the page. If it would be hard to read
   on the page's paper, the menu says so and offers one that isn't.
 - Start a palette from the colors on the page or from a photo.

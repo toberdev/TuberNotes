@@ -9,8 +9,24 @@ struct ColorCell: View {
     nonisolated static let side: CGFloat = 44
     nonisolated static let dot: CGFloat = 28
 
+    /// What a tap does while the toolbar's colors are chosen.
+    enum Mark {
+        /// It is on the toolbar.
+        case check
+        /// It comes off.
+        case minus
+
+        var icon: Icon {
+            switch self {
+            case .check: .check
+            case .minus: .minus
+            }
+        }
+    }
+
     let color: RGBA8
     let isHeld: Bool
+    var mark: Mark?
 
     @Environment(\.macaron) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,9 +39,21 @@ struct ColorCell: View {
             .overlay { Circle().strokeBorder(theme.swatchRing, lineWidth: Macaron.line) }
             .frame(width: dot, height: dot)
             .overlay { if isHeld { Circle().strokeBorder(theme.ink.color, lineWidth: Macaron.heldRing).padding(-Spacing.xs) } }
+            .overlay(alignment: .bottomTrailing) { if let mark { badge(mark).transition(.opacity) } }
             .frame(width: Self.side, height: Self.side)
             .contentShape(.rect)
             .animation(MacaronCurve.motion(MacaronCurve.control, reduced: reduceMotion), value: isHeld)
+            .animation(MacaronCurve.motion(MacaronCurve.control, reduced: reduceMotion), value: mark)
+    }
+
+    private func badge(_ mark: Mark) -> some View {
+        IconView(mark.icon)
+            .font(MacaronGlass.smallGlyph)
+            .foregroundStyle(theme.label(on: theme.ink).color)
+            .frame(width: 16, height: 16)
+            .background(theme.ink.color, in: .circle)
+            .overlay { Circle().strokeBorder(theme.paper.color, lineWidth: Macaron.line).padding(-Macaron.line) }
+            .offset(x: Spacing.xs, y: Spacing.xs)
     }
 }
 
@@ -84,13 +112,20 @@ struct ColorDots: View {
     }
 
     private func dot(_ color: ToolColor) -> some View {
-        let isHeld = use.holds(color, with: editor)
-        return Button { if !menu.isPressing { take(color) } } label: { ColorCell(color: use.shows(color, with: editor), isHeld: isHeld) }
+        // While the toolbar's are chosen, which are on it is what is shown, and
+        // not which is in the hand.
+        let isChoosing = menu.isChoosing && site.isInMenu
+        let isOn = isChoosing ? menu.book.isOnToolbar(color) : use.holds(color, with: editor)
+        let mark: ColorCell.Mark? = !isChoosing || !isOn ? nil : site == .strip ? .minus : .check
+        return Button { if !menu.isPressing { take(color) } } label: {
+            ColorCell(color: use.shows(color, with: editor), isHeld: isOn && !isChoosing, mark: mark)
+        }
             .buttonStyle(PressGive())
             .opacity(menu.isLanding(color, at: site) ? 0 : 1)
             .transition(.asymmetric(insertion: .identity, removal: .opacity))
             .accessibilityLabel(Text(verbatim: color.spoken))
-            .accessibilityAddTraits(isHeld ? .isSelected : [])
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+            .accessibilityHint(!isChoosing ? "" : isOn ? "Takes it off the toolbar" : "Puts it on the toolbar")
             .modifier(ColorActions(color: color, site: site, menu: menu, isHighlighting: use.isHighlighting(editor), edit: edit))
     }
 }
@@ -213,6 +248,10 @@ struct ColorPanel: View {
                 .frame(height: Self.head)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if use == .hand {
+                        ToolbarSection(editor: editor, use: use, menu: menu, columns: min(columns, ColorBook.mostOnToolbar), take: take, edit: edit)
+                        GroupDivider().padding(.vertical, Spacing.s)
+                    }
                     ForEach(menu.book.palettes) { palette in
                         PaletteSection(editor: editor, use: use, menu: menu, palette: palette, columns: columns, take: take, edit: edit) { add(to: palette.id) }
                             .id(palette.id)
@@ -229,7 +268,7 @@ struct ColorPanel: View {
                 .padding(.bottom, Spacing.s)
                 .gesture(ColorLift(
                     menu: menu, use: use, editor: editor, theme: theme, reducesMotion: reduceMotion,
-                    isMine: { if case .menu = $0 { true } else { false } }, take: take, edit: edit
+                    isMine: \.isInMenu, take: take, edit: edit
                 ))
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { grow(to: $0 + Self.head, making: false) }
             }
@@ -270,8 +309,9 @@ struct ColorPanel: View {
         }
     }
 
-    /// A color to go on with.
+    /// A color to go on with, or, while they are chosen, one for the toolbar.
     private func take(_ color: ToolColor) {
+        guard !menu.isChoosing else { return withAnimation(settle) { menu.choose(color) } }
         use.take(color, with: editor)
         if use.closesOnTake { close() }
     }
@@ -346,6 +386,57 @@ struct PanelButton: View {
     }
 }
 
+/// The toolbar's colors at the menu's head, and choosing them: then a tap on one
+/// here takes it off, one in a palette goes where it was, and each place that is
+/// left is a ring.
+private struct ToolbarSection: View {
+    let editor: EditorViewModel
+    let use: ColorUse
+    let menu: ColorMenu
+    let columns: Int
+    let take: (ToolColor) -> Void
+    let edit: (ToolColor, ColorMenu.Site) -> Void
+
+    @Environment(\.macaron) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let colors = menu.book.toolbar.map(\.color)
+        let free = menu.isChoosing ? max(0, ColorBook.mostOnToolbar - menu.shown(at: .strip, colors).count) : 0
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Spacing.s) {
+                Text(menu.isChoosing ? "Tap colors to add or remove them" : "On the toolbar")
+                    .font(Macaron.body(.subheadline))
+                    .foregroundStyle(theme.muted.color)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.opacity)
+                Spacer(minLength: 0)
+                PanelWord(menu.isChoosing ? "Done" : "Choose colors") {
+                    withAnimation(MacaronCurve.motion(MacaronCurve.settle, reduced: reduceMotion)) {
+                        if menu.isChoosing { menu.stopChoosing() } else { menu.chooseForToolbar() }
+                    }
+                }
+            }
+            .padding(.horizontal, Spacing.s)
+            ColorGrid(columns: columns) {
+                ColorDots(editor: editor, use: use, menu: menu, site: .strip, colors: colors, take: take, edit: edit)
+                ForEach(0..<free, id: \.self) { _ in
+                    Circle()
+                        .strokeBorder(theme.edge, lineWidth: Macaron.line)
+                        .frame(width: ColorCell.dot, height: ColorCell.dot)
+                        .frame(width: ColorCell.side, height: ColorCell.side)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                }
+            }
+            .background { ColorGround(site: .strip, floor: menu.floor, shape: .grid(columns)) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("On the toolbar")
+    }
+}
+
 /// A palette: its name, which is typed over where it is, and its colors.
 private struct PaletteSection: View {
     let editor: EditorViewModel
@@ -396,16 +487,6 @@ private struct PaletteSection: View {
                     // The keyboard goes with it.
                     isNaming = false
                     withAnimation(MacaronCurve.motion(MacaronCurve.settle, reduced: reduceMotion)) { menu.delete(palette) }
-                }
-                .transition(.opacity)
-            } else if menu.book.isOnToolbar(palette) {
-                Text("On the toolbar")
-                    .font(Macaron.body(.subheadline))
-                    .foregroundStyle(theme.faint.color)
-                    .transition(.opacity)
-            } else if !palette.colors.isEmpty {
-                PanelWord("Put on toolbar") {
-                    withAnimation(MacaronCurve.motion(MacaronCurve.settle, reduced: reduceMotion)) { menu.putOnToolbar(palette) }
                 }
                 .transition(.opacity)
             }

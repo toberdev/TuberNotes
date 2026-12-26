@@ -67,6 +67,7 @@ final class ColorMenuUITests: XCTestCase {
 
     func testATapTakesAColorThatIsNotOnTheToolbar() {
         XCTAssertNil(onBar("Purple"))
+        XCTAssertNotNil(onBar("Red"))
         open()
         inMenu("Purple").tap()
         waitFor("the menu goes, and the color stands on the bar") { !isMenuUp && onBar("Purple")?.isSelected == true }
@@ -109,7 +110,42 @@ final class ColorMenuUITests: XCTestCase {
         waitFor("and put back") { inMenu("Orange").exists }
     }
 
-    func testAPaletteIsMadeNamedFilledAndPutOnTheToolbar() {
+    func testTheToolbarsColorsAreChosenOneByOne() throws {
+        let before = try ["Black", "Cobalt blue", "Red", "Green"].map { try XCTUnwrap(onBar($0)).frame.midX }
+        open()
+        let strip = app.otherElements["On the toolbar"].firstMatch
+        XCTAssertEqual(strip.buttons.count, 5, "its four colors, and Choose colors")
+        strip.buttons["Choose colors"].firstMatch.tap()
+        waitFor("choosing") { strip.buttons["Done"].firstMatch.exists }
+        // One for another, in its place.
+        strip.buttons["Cobalt blue"].firstMatch.tap()
+        waitFor("off the bar, and in its palette still") { onBar("Cobalt blue") == nil && inMenu("Cobalt blue").exists }
+        inMenu("Purple").tap()
+        waitFor("and another where it was") { abs((onBar("Purple")?.frame.midX ?? 0) - before[1]) < 4 }
+        XCTAssertTrue(isMenuUp && inMenu("Purple").isSelected, "the menu stays, and says it is on the toolbar")
+        // Off again from its palette.
+        inMenu("Red").tap()
+        waitFor("off the bar") { onBar("Red") == nil }
+        inMenu("Red").tap()
+        waitFor("and back in its place") { abs((onBar("Red")?.frame.midX ?? 0) - before[2]) < 4 }
+        for name in ["Orange", "Pink", "Gray", "Brown"] { inMenu(name).tap() }
+        waitFor("seven are all it takes") { onBar("Gray") != nil && app.staticTexts["The toolbar has room for seven"].firstMatch.exists }
+        XCTAssertNil(onBar("Brown"))
+        strip.buttons["Done"].firstMatch.tap()
+        waitFor("done") { strip.buttons["Choose colors"].firstMatch.exists }
+        inMenu("Purple").tap()
+        waitFor("a tap takes a color again") { !isMenuUp && onBar("Purple")?.isSelected == true }
+    }
+
+    func testChoosingBeginsFromAColorOnTheToolbar() throws {
+        middle(of: try XCTUnwrap(onBar("Red")).frame).press(forDuration: 0.8)
+        let choose = app.menuItems["Choose colors"].firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: 5))
+        choose.tap()
+        waitFor("the menu is up, choosing") { isMenuUp && app.otherElements["On the toolbar"].firstMatch.buttons["Done"].firstMatch.exists }
+    }
+
+    func testAPaletteIsMadeNamedAndFilled() {
         open()
         app.buttons["Empty"].firstMatch.tap()
         waitFor("the maker is in the menu's place") { maker.exists && app.buttons["Purple, medium"].firstMatch.isHittable }
@@ -129,16 +165,13 @@ final class ColorMenuUITests: XCTestCase {
         waitFor("back at the palettes") { isMenuUp }
 
         let palette = app.otherElements["My palette"].firstMatch
-        XCTAssertEqual(palette.buttons.count, 5, "three colors, the plus and Put on toolbar")
+        XCTAssertEqual(palette.buttons.count, 4, "three colors and the plus")
         let name = palette.textFields["Palette name"].firstMatch
         name.tap()
         name.press(forDuration: 1.2)
         if app.menuItems["Select All"].firstMatch.waitForExistence(timeout: 3) { app.menuItems["Select All"].firstMatch.tap() }
         name.typeText("Lecture\n")
         waitFor("named") { app.otherElements["Lecture"].firstMatch.exists || name.value as? String == "My paletteLecture" }
-        let put = app.buttons.matching(NSPredicate(format: "label == 'Put on toolbar'")).allElementsBoundByIndex.last
-        put?.tap()
-        waitFor("on the toolbar in one") { onBar("Black") == nil }
     }
 
     func testAPaletteStaysOnThePageAndGoes() {

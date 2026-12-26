@@ -137,7 +137,8 @@ struct GestureSettingsTests {
         let palette = ToolPalette(store: PreferenceDefaults<ToolPaletteRecord>(key: "tn.toolPalette", UserDefaults(suiteName: "gesture-settings-\(UUID())")!))
         // As many colors as it ever has.
         let colors = ColorBook()
-        colors.putOnToolbar(ColorPalette.everyday.id)
+        for entry in ColorPalette.everyday.colors where colors.hasRoomOnToolbar { colors.putOnToolbar(entry.color) }
+        #expect(colors.toolbar.count == ColorBook.mostOnToolbar)
         for hand in WritingHand.allCases {
             for width in [311.0, 406, 460, 520] {
                 let size = CGSize(width: width, height: GestureScene.size.height), picture = CGRect(origin: .zero, size: size)

@@ -271,6 +271,10 @@ struct WritingBar: View {
         .onChange(of: editor.panelRequest) { _, request in
             if request?.panel == .colors, holdsColors { toggleColors() }
         }
+        // Asked for from a color on the bar, and not from the menu.
+        .onChange(of: colorMenu.isChoosing) { _, isOn in
+            if isOn, colorMenu.menusUp == 0, holdsColors, editor.tool.color != nil { isChoosing = true }
+        }
         .onChange(of: colorMenu.wanted) { _, wanted in
             guard wanted == editor.session, holdsColors else { return }
             colorMenu.wanted = nil

@@ -102,7 +102,7 @@ struct ColorBookTests {
 
     @Test("The toolbar takes seven, and a color taken off that no palette has goes into the first of them")
     func theToolbar() {
-        let (book, _, one, two) = book()
+        let (book, _, one, _) = book()
         for n in UInt32(10)..<14 { #expect(book.putOnToolbar(color(n))) }
         #expect(toolbar(book).count == 7)
         #expect(!book.putOnToolbar(color(14)))
@@ -114,15 +114,9 @@ struct ColorBookTests {
         #expect(book.takeOffToolbar(color(9)) == "One")
         #expect(colors(book, one) == [1, 2, 3, 9].map(color))
 
-        // A whole palette in its place, and what was there alone is kept.
-        #expect(book.putOnToolbar(two.id) == "One")
-        #expect(toolbar(book) == [3, 4].map(color))
-        #expect(colors(book, one) == [1, 2, 3, 9, 13, 10, 11, 12].map(color))
-        #expect(book.isOnToolbar(book.palette(two.id)!))
-
         // With no palette at all, there is one to keep it.
         for palette in book.palettes { book.removePalette(palette.id) }
-        #expect(book.takeOffToolbar(color(3)) == "Toolbar")
+        #expect(book.takeOffToolbar(color(13)) == "Toolbar")
         #expect(book.palettes.map(\.name) == ["Toolbar"])
     }
 

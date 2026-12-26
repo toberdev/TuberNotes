@@ -86,12 +86,12 @@ final class ColorFloor {
     }
 
     /// The color and its place under `point`, of those in `sites`.
-    func color(at point: CGPoint, in sites: (ColorMenu.Site) -> Bool, of book: ColorBook, loose: ToolColor?) -> (site: ColorMenu.Site, index: Int, color: ToolColor)? {
+    func color(at point: CGPoint, in sites: (ColorMenu.Site) -> Bool, of menu: ColorMenu, loose: ToolColor?) -> (site: ColorMenu.Site, index: Int, color: ToolColor)? {
         for (site, ground) in grounds where sites(site) {
             guard let view = ground.view, view.window != nil, view.convert(view.bounds, to: nil).contains(point), ground.contains(point), let index = ground.index(at: point)
             else { continue }
-            let colors = site.place.map { book.colors(in: $0).map(\.color) } ?? [loose].compactMap { $0 }
-            if colors.indices.contains(index) { return (site, index, colors[index]) }
+            let colors = site.place.map { menu.shown(at: site, menu.book.colors(in: $0).map(\.color)) } ?? [loose]
+            if colors.indices.contains(index), let color = colors[index] { return (site, index, color) }
         }
         return nil
     }
@@ -103,7 +103,7 @@ final class ColorFloor {
         if let (site, ground) = order.first, let place = site.place, let index = ground.index(at: point) {
             let there = book.colors(in: place).map(\.color)
             let isIn = there.contains(carried.color)
-            if site == .toolbar {
+            if place == .toolbar {
                 guard isIn || book.hasRoomOnToolbar else { return .full }
             } else if isIn, place != carried.from.place {
                 return .back
@@ -119,7 +119,7 @@ final class ColorFloor {
 
     private func rank(_ site: ColorMenu.Site) -> Int {
         switch site {
-        case .menu: 0
+        case .menu, .strip: 0
         case .box: 1
         case .toolbar, .loose: 2
         }
@@ -241,7 +241,7 @@ struct ColorLift: UIGestureRecognizerRepresentable {
 
         private func found(at point: CGPoint) -> (site: ColorMenu.Site, index: Int, color: ToolColor)? {
             guard let lift else { return nil }
-            return lift.menu.floor.color(at: point, in: lift.isMine, of: lift.menu.book, loose: lift.editor.looseColor)
+            return lift.menu.floor.color(at: point, in: lift.isMine, of: lift.menu, loose: lift.editor.looseColor)
         }
 
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -388,7 +388,9 @@ struct ColorLift: UIGestureRecognizerRepresentable {
         /// The pressed color's own place, for the menu to point at.
         private func target(in view: UIView?) -> CGRect {
             guard let lift, let pressed, let view, let ground = lift.menu.floor.grounds[pressed.site] else { return .null }
-            let index = pressed.site.place.flatMap { place in lift.menu.book.colors(in: place).firstIndex { $0.color == pressed.color } } ?? 0
+            let index = pressed.site.place.flatMap { place in
+                lift.menu.shown(at: pressed.site, lift.menu.book.colors(in: place).map(\.color)).firstIndex(of: pressed.color)
+            } ?? 0
             guard let center = ground.center(of: index) else { return .null }
             return CGRect(origin: view.convert(center, from: nil), size: .zero).insetBy(dx: -ColorCell.side / 2, dy: -ColorCell.side / 2)
         }
@@ -408,6 +410,11 @@ struct ColorAction {
         case .loose:
             return [ColorAction(title: "Put on toolbar") { _ in menu.putOnToolbar(color) }]
         case .toolbar:
+            return [
+                edit, ColorAction(title: "Take off toolbar") { _ in menu.takeOffToolbar(color) },
+                ColorAction(title: "Choose colors") { _ in menu.chooseForToolbar() },
+            ]
+        case .strip:
             return [edit, ColorAction(title: "Take off toolbar") { _ in menu.takeOffToolbar(color) }]
         case .menu(let id), .box(let id):
             let up = menu.book.isOnToolbar(color)
