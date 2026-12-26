@@ -182,8 +182,9 @@ final class PageLoadingTests: HostingSuite {
 
         runtime.scroll(to: ids[6])
         try await waitUntil { runtime.currentPageID == ids[6] }
+        // Loading until it was read.
+        try await waitUntil { runtime.placeholders[ids[6]]?.text == fault }
         #expect(runtime.canvases[ids[6]] == nil)
-        #expect(runtime.placeholders[ids[6]]?.text == fault)
 
         swipe(runtime, to: 9)
         // Back to page 5, which holds page 7 two behind it: a swipe that
