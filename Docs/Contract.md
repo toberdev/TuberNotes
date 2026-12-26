@@ -287,7 +287,10 @@ changes. The app draws what the editor holds and is told no position.
 
 A squeeze or a held tip opens it, and it is not seen at first: a lean is a
 direction, picked as the squeeze or the tip lets go, and a pause shows it.
-Let go without a lean, it stays up. A touch on a place then picks it. Any
+Let go without a lean, it stays up. The same gesture again opens another where
+the tip is by then, and the one that stood gives way without a word to the
+editor, which holds the new one already (the maintainer, 2026-12-26: it
+couldn't be opened twice in a row). A touch on a place then picks it. Any
 other touch of the Pencil is the page's: the wheel goes and the stroke is
 kept from its first point, and so is one that lands where the tip was, even
 where a wheel that has stepped in from an edge lies over it. A finger that
