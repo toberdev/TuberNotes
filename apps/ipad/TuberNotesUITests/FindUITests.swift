@@ -24,8 +24,12 @@ final class FindUITests: XCTestCase {
         app.typeKey("f", modifierFlags: .command)
         if !field.waitForExistence(timeout: 5) { app.typeKey("f", modifierFlags: .command) }
         XCTAssertTrue(field.waitForExistence(timeout: 30), "⌘F brings out the search field")
+        // It is there before it takes typing, and says what was typed a moment
+        // after it was.
+        XCTAssertTrue(app.searchFields.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch.waitForExistence(timeout: 30), "it takes the typing")
         app.typeText("converge")
-        XCTAssertEqual(field.value as? String, "converge", "and the typing goes into it")
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'converge'"), object: field)
+        XCTAssertEqual(XCTWaiter().wait(for: [typed], timeout: 20), .completed, "and the typing goes into it, not \(field.value ?? "")")
         let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Calculus II · page 3'")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 180), "pages are read while the search is out, and join it")
         result.tap()

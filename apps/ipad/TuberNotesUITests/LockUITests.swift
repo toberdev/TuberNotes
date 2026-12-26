@@ -27,7 +27,8 @@ final class LockUITests: XCTestCase {
 
     private func expect(_ element: XCUIElement, _ message: String, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 90), message, line: line)
-        XCTAssertTrue(element.isHittable, "\(message): it can't be reached", line: line)
+        // It is there from the first frame of what it comes in with.
+        waitFor("\(message): it can't be reached", line: line) { element.frame.width > 0 && app.frame.intersects(element.frame) && element.isHittable }
         XCTAssertGreaterThanOrEqual(element.frame.height, 43.5, message, line: line)
         XCTAssertTrue(app.frame.insetBy(dx: -1, dy: -1).contains(element.frame), "\(message): it is cut off", line: line)
     }
@@ -43,7 +44,8 @@ final class LockUITests: XCTestCase {
     private func arrive() { RunLoop.current.run(until: Date().addingTimeInterval(1)) }
 
     private func choose(_ row: String, of cover: XCUIElement) {
-        cover.press(forDuration: 1)
+        guard let frame = cover.frameAtRest(in: app) else { return XCTFail("nothing to hold for \(row)") }
+        app.place(CGPoint(x: frame.midX, y: frame.midY)).press(forDuration: 1)
         // The system's own menu, whose rows are 38 points tall on iPadOS 26.
         XCTAssertTrue(button(row).waitForExistence(timeout: 30), "\(row) in the notebook's menu")
         arrive()
@@ -81,8 +83,12 @@ final class LockUITests: XCTestCase {
         // locked tells whether it is.
         let lecture = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Lecture'")).firstMatch, locked = app.staticTexts.matching(NSPredicate(format: "label == 'Locked'"))
         XCTAssertTrue(journal.waitForExistence(timeout: 90))
-        for _ in 0..<4 where !(lecture.exists && lecture.isHittable) { app.swipeUp() }
-        XCTAssertTrue(lecture.isHittable, "a notebook with no lock")
+        // By its frame: whether it can be hit is a failure of its own while it
+        // is still below the screen.
+        XCTAssertNotNil(journal.frameAtRest(in: app), "Home has arrived")
+        func isInSight() -> Bool { lecture.exists && !lecture.frame.isEmpty && app.frame.insetBy(dx: 0, dy: 80).contains(lecture.frame) }
+        for _ in 0..<4 where !isInSight() { app.swipeUp() }
+        XCTAssertTrue(isInSight(), "a notebook with no lock")
         let before = locked.count
         choose("Lock", of: lecture)
         XCTAssertTrue(words("Lock Lecture?").waitForExistence(timeout: 10))

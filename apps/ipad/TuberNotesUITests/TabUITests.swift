@@ -11,8 +11,10 @@ final class TabUITests: XCTestCase {
         app.launchArguments = ["-TNTestLibrary", UUID().uuidString, "-TNTheme", "slate", "-TNSeed", "-TNEditor", "-TNWindows", "kept"]
         app.launch()
         waitFor("open") { names == ["Lecture", "Homework"] }
-        app.buttons["Home"].firstMatch.tap()
-        app.buttons["Reading"].firstMatch.tap()
+        app.buttons["Home"].firstMatch.touch(in: app)
+        // The notebook is an alert to XCTest while it lies over Home.
+        waitFor("Home is up") { !app.alerts.firstMatch.exists }
+        app.buttons["Reading"].firstMatch.touch(in: app)
         waitFor("one more from Home") { names == ["Lecture", "Homework", "Reading"] }
         // The first key a run types can be lost while its keyboard joins.
         app.typeKey("0", modifierFlags: .command)
@@ -59,6 +61,8 @@ final class TabUITests: XCTestCase {
         try tab("Reading").tap()
         XCTAssertTrue(app.staticTexts["Rename"].firstMatch.waitForExistence(timeout: 5) || app.buttons["Rename"].firstMatch.exists, "its menu")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.9)).tap()
+        // A tap while it goes is the menu's still.
+        waitFor("its menu is away") { !app.staticTexts["Rename"].firstMatch.exists && !app.buttons["Rename"].firstMatch.exists }
         waitFor("none of them closed") { names == ["Lecture", "Homework", "Reading"] }
         try tab("Reading").coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -22, dy: 0)).tap()
         waitFor("closed by its cross") { names == ["Lecture", "Homework"] }
@@ -72,15 +76,15 @@ final class TabUITests: XCTestCase {
         if names.count == 3 { app.typeKey("w", modifierFlags: .command) }
         waitFor("closed by its key") { names == ["Lecture", "Homework"] }
         try tab("Homework").press(forDuration: 0.9)
-        app.buttons["Rename"].firstMatch.tap()
+        app.buttons["Rename"].firstMatch.touch(in: app)
         let name = app.textFields["Name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(name.waitForExistence(timeout: 30), "it asks for the new name")
         // The old name is chosen, to be typed over.
         name.typeText("Homework 2")
         app.alerts.buttons["Rename"].tap()
         waitFor("renamed where it is") { names == ["Lecture", "Homework 2"] }
         try tab("Homework 2").press(forDuration: 0.9)
-        app.buttons["Close others"].firstMatch.tap()
+        app.buttons["Close others"].firstMatch.touch(in: app)
         waitFor("the others closed") { names == ["Homework 2"] }
     }
 }

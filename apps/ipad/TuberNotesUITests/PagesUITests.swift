@@ -11,13 +11,14 @@ final class PagesUITests: XCTestCase {
         app.launchArguments = ["-TNTestLibrary", UUID().uuidString, "-TNTheme", "slate", "-TNSmokeNotebook"]
         app.launch()
         XCTAssertTrue(app.buttons["Pages"].waitForExistence(timeout: 30))
-        app.buttons["Pages"].tap()
+        // The notebook is still flying open as its buttons are first there.
+        app.buttons["Pages"].touch(in: app)
         for number in 2...4 {
-            XCTAssertTrue(app.buttons["Add page"].waitForExistence(timeout: 10))
-            app.buttons["Add page"].tap()
-            XCTAssertTrue(page(number).waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["Add page"].waitForExistence(timeout: 30))
+            app.buttons["Add page"].touch(in: app)
+            XCTAssertTrue(page(number).waitForExistence(timeout: 30))
         }
-        page(1).tap()
+        page(1).touch(in: app)
         ringed([1], "the one being read")
     }
 
@@ -101,12 +102,12 @@ final class PagesUITests: XCTestCase {
     }
 
     func testSeveralAtOnce() {
-        app.buttons["All pages"].tap()
-        XCTAssertTrue(app.buttons["Select"].waitForExistence(timeout: 5))
-        app.buttons["Select"].firstMatch.tap()
-        page(1).tap()
-        page(3).tap()
-        XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: 5))
+        app.buttons["All pages"].touch(in: app)
+        XCTAssertTrue(app.buttons["Select"].waitForExistence(timeout: 30))
+        app.buttons["Select"].firstMatch.touch(in: app)
+        page(1).touch(in: app)
+        page(3).touch(in: app)
+        XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: 30))
         ringed([1, 3], "picked")
         carry(3, to: page(4))
         ringed([3, 4], "carried together")
@@ -114,10 +115,10 @@ final class PagesUITests: XCTestCase {
         ringed([5], of: 6, "copies after the last of them, and the first of those read")
         app.buttons["Undo"].firstMatch.tap()
         ringed([4], "both copies gone")
-        app.buttons["Select"].firstMatch.tap()
-        page(3).tap()
-        page(4).tap()
-        XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: 5))
+        app.buttons["Select"].firstMatch.touch(in: app)
+        page(3).touch(in: app)
+        page(4).touch(in: app)
+        XCTAssertTrue(app.staticTexts["2 selected"].waitForExistence(timeout: 30))
         app.buttons["Move to Trash"].firstMatch.tap()
         ringed([2], of: 2, "both in the trash, and the one before them read")
         app.buttons["Undo"].firstMatch.tap()
