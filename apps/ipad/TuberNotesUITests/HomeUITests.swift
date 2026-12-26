@@ -126,7 +126,7 @@ final class HomeUITests: XCTestCase {
         // Over no folder, which are all at the top: it is let go of where it was.
         let foot = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.93))
         name("Reading").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.6, thenDragTo: foot, withVelocity: 500, thenHoldForDuration: 2)
+            .press(forDuration: XCUIApplication.pickUp, thenDragTo: foot, withVelocity: 500, thenHoldForDuration: 6)
         waitFor("the listing went on to its end") { last.exists && last.isHittable }
         attach("At the end")
         XCTAssertFalse(app.buttons["Undo"].exists, "nothing was moved")
