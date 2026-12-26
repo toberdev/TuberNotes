@@ -206,6 +206,16 @@ jobs:
             exit 1
           fi
 
+      # The log says only that the app went. Its crash report says where, and the
+      # system writes one a few seconds after.
+      - name: Keep the crash reports
+        if: failure()
+        run: |
+          sleep 15
+          mkdir -p Artifacts/crashes
+          find ~/Library/Logs/DiagnosticReports -name 'TuberNotes*.ips' -exec cp {} Artifacts/crashes/ \;
+          ls Artifacts/crashes
+
       # Every run keeps its logs, so a red one can be read without running it
       # again.
       - name: Upload logs
