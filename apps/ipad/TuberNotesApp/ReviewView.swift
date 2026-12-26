@@ -66,7 +66,9 @@ struct ReviewView: View {
                 }
             }
         }
-        .onDisappear { workspace.rise() }
+        // Not as another of these takes its place, which Home laid out another
+        // way does: that one is going through the cards by now.
+        .onDisappear { if workspace.isGone || !workspace.isInReview { workspace.rise() } }
     }
 
     private var deck: FlashcardDeck? { workspace.sitting.flatMap { desk.deck($0.deck) } }

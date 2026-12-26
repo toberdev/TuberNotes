@@ -104,6 +104,18 @@ struct ReviewAppTests {
                     screen.close()
                 }
             }
+            // Laid out another way, the one that goes leaves the cards to the
+            // one that came.
+            let old = try LaidOutScreen(RootView(), in: workspace, size: Self.sizes[0])
+            _ = try await old.elements()
+            let new = try LaidOutScreen(RootView(), in: workspace, size: Self.sizes[1])
+            _ = try await new.elements()
+            #expect(workspace.sitting != nil)
+            old.close()
+            for _ in 0..<20 { try await Task.sleep(for: .milliseconds(20)); #expect(workspace.sitting != nil) }
+            workspace.browser.section = .documents
+            try await waitUntil { workspace.sitting == nil }
+            new.close()
             workspace.cards.delete(try #require(workspace.cards.deck(id)?.cards.first), in: id)
             await workspace.cards.settled()
             #expect(!workspace.cards.hasCards || workspace.cards.deck(id)?.cards.isEmpty == true)

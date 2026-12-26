@@ -931,6 +931,8 @@ becomes the first release when one is cut.
 - Sharing notebooks from Home shows the share sheet when the files are ready,
   whatever you opened meanwhile.
 - Tapping Duplicate, Move to Trash or Restore twice on Home does it once.
+- Review keeps your cards when Home is laid out another way or the iPad is
+  turned. It could say “No cards” with some due.
 - Updating a notebook that changed on another iPad leaves you where you went
   meanwhile.
 - “Discard and close” only shows beside the message about that notebook.
