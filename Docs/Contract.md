@@ -1626,7 +1626,13 @@ as a duplicate is: every identity in it is new, its pages and assets are
 saved first, and the library names it last, so one that is refused or
 stopped leaves nothing. A stroke or a layer keeps its place in the page's
 one order (*Layers and ink share one order*), its time counted back from
-the import's, because GoodNotes keeps no times. The bytes are somebody
+the import's, because GoodNotes keeps no times but one: where in a recording a
+stroke was drawn. Its recordings come in as the notebook's own, with their
+audio as it is and their transcripts, and a stroke drawn meanwhile has the time
+it was drawn, as one drawn here has. Where that time and the page's order
+disagree, as for a stroke brought to the front since, the order wins (the
+maintainer, 2026-12-26: "We want to aim for as perfect of an import as
+possible"). The bytes are somebody
 else's: what cannot be read as a notebook refuses the file, saying what is
 wrong with it, and never traps. What is left out of a notebook that does
 come in is counted and said in the banner, and so is a change to its pages
@@ -1679,16 +1685,20 @@ banner says how many came in and names what did not. The zip is read a part at
 a time where it lies, never copied or held whole, since one is as big as
 everything a person has written. What is in stays in when the import is
 stopped or the app ends, and the same file again adds only the notebooks that
-are not in its folder by name, and changes none that are, with one exception:
-a board that came in before boards kept their grid gets the marks it had in
+are not in its folder by name, and changes none that are, with two exceptions.
+A notebook that came in before recordings did gets the recordings of its file,
+but for one it has already or had and was deleted, each known by when it began;
+nothing on its pages is changed, so what was drawn meanwhile keeps the time that
+import gave it. And a board that came in before boards kept their grid gets the marks it had in
 GoodNotes, if it is blank or somebody put dots back by hand. One with a grid
 keeps it: that is a choice. Only the ground is written, whatever was written on
 the board since, so nothing is moved or lost, and nothing is there to undo. The
 board is known by the strokes that import made, wherever they lie now; the
 marks go where most of them were moved, and a board whose writing was all turned
 or resized is left as it is and listed. The banner says how many boards were lined
-up. A notebook no import has looked at since there was a list is looked at too,
-and put on it. The maintainer asked
+up and how many recordings were added. A notebook no import has looked at since
+there was a list is looked at too, and put on it, and once more since recordings
+come in, but one a person took off the list stays off it. The maintainer asked
 for it with a backup of their own ("so we can make a single .zip from
 goodnotes so add this as a feature"). It is picked in Settings, under Backup
 & sync, or opened from another app, and not in New, since an import this
