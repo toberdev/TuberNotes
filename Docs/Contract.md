@@ -2480,7 +2480,14 @@ report     which pages were refused, and which intended pages the index
   state and its asset directory, in that order. An import that is refused
   or stopped takes back in the same way the notebook it was making, which
   no entry ever named. Every folder and entry deleted with it is marked in
-  the library's own scope, which is how another iPad knows. The space is never
+  the library's own scope, which is how another iPad knows. The marks come
+  first, all in one patch, so the trash is empty at once however much was
+  in it, and what the notebooks held goes after, some at a time. Which are
+  still to go is written down on this device before the marks, and the next
+  launch goes on where a closed app stopped. Once they went one by one,
+  each looking through the whole library, before the folder they were in was
+  marked: emptying a big import out of the trash took minutes, showed
+  nothing, and began again when the app was closed. The space is never
   compacted: the log of a notebook not deleted only grows (decided M3 S1;
   the space has no compaction yet).
 - **Deleting a recording takes its audio.** It is the one other thing that
