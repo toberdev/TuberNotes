@@ -97,6 +97,46 @@ final class WritingCanvasTests: HostingSuite {
         await tab.editor.straightenHandwriting()
     }
 
+    @Test("Writing asked for on another page lets the first page go")
+    func anotherPagesWriting() async throws {
+        let tab = try await open()
+        let next = tab.notebook.appendPage()
+        tab.editor.binding.drain()
+        try await waitUntil { tab.runtime.canvases[next] != nil && tab.notebook.state(of: next)?.content != nil }
+        let other = try #require(tab.runtime.canvases[next])
+        tab.editor.select(.ink(.ball))
+        commitStroke(on: other)
+        tab.editor.selectLasso()
+        tab.canvas.selectStrokes(Set(tab.canvas.ink.strokes.map(\.id)))
+        try tab.press("Writing")
+        other.selectStrokes(Set(other.ink.strokes.map(\.id)))
+        other.performSelectionAction(.writing)
+        #expect(tab.editor.handwriting?.page == next)
+        tab.editor.select(.ink(.ball))
+        let before = tab.canvas.ink.strokes.count
+        commitStroke(on: tab.canvas, from: CGPoint(x: 100, y: 700), to: CGPoint(x: 300, y: 700))
+        #expect(tab.canvas.ink.strokes.count == before + 1)
+        #expect(await tab.leave() == .clean)
+    }
+
+    @Test("Straightened words are kept as something on another page is selected, and that stays selected")
+    func straightenedThenAnotherPage() async throws {
+        let tab = try await open(), was = tab.held
+        let next = tab.notebook.appendPage()
+        tab.editor.binding.drain()
+        try await waitUntil { tab.runtime.canvases[next] != nil && tab.notebook.state(of: next)?.content != nil }
+        let other = try #require(tab.runtime.canvases[next])
+        tab.editor.select(.ink(.ball))
+        commitStroke(on: other)
+        try await straightened(tab)
+        tab.editor.straighten(StraightenSettings(even: 1, spacing: 1.2))
+        other.selectStrokes(Set(other.ink.strokes.map(\.id)))
+        #expect(tab.editor.handwriting == nil && tab.held != was, "kept")
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(tab.canvas.selection == nil && other.selection != nil && tab.canvas.ink.strokes == tab.held)
+        #expect(await tab.leave() == .clean)
+    }
+
     @Test("Writing is on the toolbar only where there is handwriting in the lasso, and nothing of it is on the page before")
     func offered() async throws {
         let tab = try await open()

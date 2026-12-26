@@ -100,6 +100,8 @@ final class CanvasZoomWindow: NSObject {
     func putAway() {
         guard isOut else { return }
         isOut = false
+        // A finger still on it says nothing of how it ended once it has gone.
+        pinchFrom = nil
         bench.canvas(of: page)?.liftFromCloseUp()
         fingers.isEnabled = false
         hold = nil
@@ -200,6 +202,7 @@ final class CanvasZoomWindow: NSObject {
         guard page == self.page else { return }
         if let frame { left[page] = frame }
         stopGoing()
+        pinchFrom = nil
         closeUp?.removeFromSuperview()
         closeUp = nil
         mark.removeFromSuperview()

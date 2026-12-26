@@ -17,6 +17,9 @@ struct PageSight: Equatable {
 /// own index, its neighbours, or how many pages exist.
 @MainActor
 protocol PageCanvasOwner: AnyObject {
+    /// The Pencil or a finger is about to do something here, or a box opens, so
+    /// what is being typed on another page is done.
+    func pageTakesOver(_ page: PageID)
     /// `drawn`: the landed stroke as the hand drew it, when a hold turned it.
     func pageDidChangeInk(_ page: PageID, _ ink: Ink, drawn: InkStroke?)
     func pageDidRetire(_ page: PageID, finalInk: Ink)
@@ -1424,6 +1427,7 @@ package final class PageCanvasController: UIViewController, UIScrollViewDelegate
             owner.pageDidEndTextEditing(pageID, layer: start.layer, start.text)
             return
         }
+        owner.pageTakesOver(pageID)
         let held: TextStyle = if case .text(let style, _) = tool { style } else { typing.style }
         let style = start.paper?.begins ?? held
         let view = TextEditingView(
@@ -1594,8 +1598,10 @@ package final class PageCanvasController: UIViewController, UIScrollViewDelegate
 
     /// Reports the draft whole and leaves the view up, inert, until the
     /// composite that has the text lands. State settles before the report
-    /// leaves. With no box open, it does nothing.
+    /// leaves. With no box open, it does nothing. One still on its way is
+    /// not wanted any more: the begin is answered as it lands.
     func commitTextEditing() {
+        if case .opening = phase { phase = .idle }
         guard case .editing(let layer, let view) = phase else { return }
         view.resignFirstResponder()
         closing[layer, default: []].append(view)
@@ -2400,6 +2406,7 @@ package final class PageCanvasController: UIViewController, UIScrollViewDelegate
     /// The Pencil's own tap has reached the page by then (`toolBegan`).
     func tapped(at pagePoint: CGPoint, withFinger: Bool = false) {
         clearFoundMark()
+        owner.pageTakesOver(pageID)
         owner.pageWantsEditMenu(pageID)
         if isReading, !isLaser { return readTap(at: pagePoint) }
         if takesOverlayDown() { return }
@@ -2550,6 +2557,9 @@ package final class PageCanvasController: UIViewController, UIScrollViewDelegate
     /// The text at `pagePoint`, or a new one there, after the open one is
     /// committed.
     private func openText(at pagePoint: CGPoint, typing: TextTyping) {
+        // One is on its way already, and a second would be asked for in a
+        // page whose box is open.
+        if case .opening = phase { return }
         guard let hit = Self.textHit(at: pagePoint, layers: layers) else { return }
         commitTextEditing()
         phase = .opening
@@ -3183,6 +3193,8 @@ package final class PageCanvasController: UIViewController, UIScrollViewDelegate
             self.hideSelectionBar()
             if !isLifted {
                 isLifted = true
+                // Words let go of a moment ago are still on their way back.
+                self.putWritingBack()
                 self.liftInk(frame.strokes.union(self.written(on: frame.layers)))
             }
             let move = CGAffineTransform(translationX: shift.dx, y: shift.dy)
@@ -4101,6 +4113,15 @@ package final class PageCanvasController: UIViewController, UIScrollViewDelegate
 
     private var closingTap = ClosingTap()
 
+    /// Something on another page is selected now. Writing this page has up is
+    /// kept, as a touch beside it keeps it.
+    func letSelectionGo() {
+        guard selection != nil, !isStrokeInFlight else { return }
+        if isWritingUp { owner.pageDidPutWritingAway(pageID, keeping: true) }
+        awaitedCopies = nil
+        clearSelection()
+    }
+
     private func clearSelection() {
         choosesColors = false
         putWritingBack()
@@ -4288,6 +4309,7 @@ package final class PageCanvasController: UIViewController, UIScrollViewDelegate
 
     func toolBegan(_ real: [PenSample], predicted: [PenSample] = [], pencil: Bool = true) {
         guard toolUse == .idle, let first = real.first else { return }
+        owner.pageTakesOver(pageID)
         // A note still opening is open to what is written on it.
         folds.finish()
         onToolBegan?()
@@ -4301,7 +4323,7 @@ package final class PageCanvasController: UIViewController, UIScrollViewDelegate
         closingTap.began(at: first, in: view.window)
         // A text begun by a double tap is open with a pen in hand: the
         // Pencil beside it goes back to drawing.
-        if case .editing = phase { commitTextEditing() }
+        commitTextEditing()
         hideSelectionBar()
         let start: Use
         let useTool: CanvasTool
@@ -5020,6 +5042,7 @@ package final class PageCanvasController: UIViewController, UIScrollViewDelegate
     }
 
     private func type(in cell: TableCell, of layer: LayerID, at point: CGPoint?) {
+        if case .opening = phase { return }
         commitTextEditing()
         clearSelection()
         phase = .opening

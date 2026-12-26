@@ -351,7 +351,8 @@ extension CanvasRuntime {
     package var onDrained: (@MainActor () -> Void)?
     /// Called when a stroke somebody drew lands, which is what makes the
     /// colour it landed in a colour they have used.
-    package var onInkReported: (@MainActor () -> Void)?
+    /// It is told what the ink was before it and is after.
+    package var onInkReported: (@MainActor (_ before: Ink, _ after: Ink) -> Void)?
     /// Which pen gestures apply to the stroke in hand. Asked on every
     /// report rather than copied: a copy would go stale at the initialiser,
     /// at every tool change, and whenever Settings changes them. The
@@ -603,11 +604,11 @@ extension CanvasRuntime {
         // restore must never land under a Pencil that is still down. A
         // stroke a hold turned runs no gesture either.
         let gestures = surface.isStrokeInFlight || drawn != nil ? PenGestures.off : gesturesForStroke()
-        let before = notebook.contentVersion(of: page)
+        let before = notebook.contentVersion(of: page), held = notebook.state(of: page)?.content?.ink ?? Ink()
         notebook.inkChanged(on: page, ink, drawn: drawn, gestures: gestures)
         // Only a report that moved custody is a stroke somebody drew: an
         // eraser pass over nothing restates the ink the page held.
-        if notebook.contentVersion(of: page) != before { onInkReported?() }
+        if notebook.contentVersion(of: page) != before { onInkReported?(held, ink) }
         drain()
     }
 
@@ -663,7 +664,7 @@ extension CanvasRuntime {
     }
 
     package func cellTyped(on page: PageID, layer: LayerID, _ cell: TableCell) {
-        guard mayEdit("typing") else { return }
+        guard mayEdit("typing"), !isTyping(on: page) else { return }
         notebook.beginTextEditing(on: page, layer: layer, cell: cell, typing: typing?())
         drain()
     }
@@ -778,8 +779,9 @@ extension CanvasRuntime {
     /// The colors and the eraser's own option count here as on the page.
     package func asideChanged(beside page: PageID, _ ink: Ink) {
         guard mayEdit("My notes") else { return }
+        let held = notebook.aside(of: page) ?? Ink()
         notebook.asideChanged(beside: page, ink)
-        onInkReported?()
+        onInkReported?(held, ink)
         drain()
     }
 
@@ -951,7 +953,7 @@ extension CanvasRuntime {
     }
 
     package func textBoxRequested(on page: PageID, at point: PagePoint, typing: TextTyping) {
-        guard mayEdit("a text box") else { return }
+        guard mayEdit("a text box"), !isTyping(on: page) else { return }
         notebook.createTextBox(on: page, at: point, typing: typing)
         drain()
     }
@@ -985,8 +987,12 @@ extension CanvasRuntime {
         return true
     }
 
+    /// A box is open there or on its way up. A canvas that forgot it asked is
+    /// answered by the one it asked for.
+    private func isTyping(on page: PageID) -> Bool { notebook.state(of: page)?.content?.textEditing != nil }
+
     package func textEditRequested(on page: PageID, layer: LayerID) {
-        guard mayEdit("typing") else { return }
+        guard mayEdit("typing"), !isTyping(on: page) else { return }
         notebook.beginTextEditing(on: page, layer: layer, typing: typing?())
         drain()
     }

@@ -54,6 +54,24 @@ struct AsideTests {
         _ = await last.close()
     }
 
+    @Test("Folded away while they load, they are there when they come up again")
+    func foldedWhileLoading() async throws {
+        let (scratch, notebook, page) = try await readyPage("aside-folded")
+        let surface = RecordingSurface(), editor = EditorViewModel(
+            binding: EditorBinding(notebook: notebook, surface: surface), palette: ToolPalette(store: MemoryPaletteStore()), theme: .macaron
+        )
+        editor.present(AudienceSetup(showsWholePage: false, isBlank: false))
+        editor.showAside(true)
+        editor.showAside(false)
+        try await waitUntil { notebook.aside(of: page) != nil }
+        try await Task.sleep(for: .milliseconds(50))
+        editor.showAside(true)
+        try await waitUntil(.seconds(5)) { editor.asideState == .ready }
+        #expect(surface.asides.last?.ink == Ink())
+        #expect(await notebook.close() == .clean)
+        withExtendedLifetime(scratch) {}
+    }
+
     @Test("Ink that can't be read is not taken up, and what is kept is not written over")
     func unreadable() async throws {
         let (scratch, notebook, page) = try await readyPage("aside-unreadable")

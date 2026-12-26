@@ -109,7 +109,111 @@ final class EditorFlowTests: HostingSuite {
         #expect(editor.tool == editor.palette.eraserTool && editor.wheel == nil && tab.runtime.wheel == nil)
         squeeze(at: wheel.ring.tip)
         #expect(editor.wheel != nil, "and again after a pick")
-        _ = await tab.leave()
+        // Closed with one up, it goes before what it reports to does.
+        #expect(await editor.close() == .clean)
+        #expect(editor.wheel == nil && tab.runtime.wheel == nil)
+        tab.window.rootViewController = nil
+    }
+
+    /// A page after the first one, its canvas up and its ink read.
+    private func secondCanvas(in tab: Tab) async throws -> PageCanvasController {
+        let next = tab.notebook.appendPage()
+        tab.editor.binding.drain()
+        try await waitUntil { tab.runtime.canvases[next] != nil && tab.notebook.state(of: next)?.content != nil }
+        return try #require(tab.runtime.canvases[next])
+    }
+
+    @Test("Two quick taps with the text tool open one box")
+    func twoQuickTextTaps() async throws {
+        try await create()
+        let tab = try await open()
+        try await waitUntil { tab.content != nil }
+        tab.editor.selectText()
+        tab.canvas.tapped(at: CGPoint(x: 200, y: 200), withFinger: true)
+        tab.canvas.tapped(at: CGPoint(x: 203, y: 201), withFinger: true)
+        try await waitUntil { if case .editing = tab.canvas.phase { true } else { false } }
+        #expect(tab.content?.layers.count == 1)
+        #expect(await tab.leave() == .clean)
+    }
+
+    @Test("A box asked for and not up yet is given up by writing, and never opens over the ink or on a second page")
+    func aBoxGivenUp() async throws {
+        try await create()
+        let tab = try await open()
+        try await waitUntil { tab.content != nil }
+        let first = tab.canvas, second = try await secondCanvas(in: tab)
+        tab.editor.select(.ink(.ball))
+        first.doubleTapped(at: CGPoint(x: 200, y: 200))
+        commitStroke(on: first)
+        try await waitUntil { !tab.notebook.hasTextSession }
+        #expect(first.ink.strokes.count == 1 && tab.content?.layers.isEmpty == true)
+        for canvas in [first, second] { canvas.doubleTapped(at: CGPoint(x: 200, y: 500)) }
+        func isOpen(_ canvas: PageCanvasController) -> Bool { if case .editing = canvas.phase { true } else { false } }
+        try await waitUntil { isOpen(first) || isOpen(second) }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(isOpen(first) != isOpen(second))
+        #expect(await tab.leave() == .clean)
+    }
+
+    @Test("Writing on another page ends the box left open, and Undo takes back the stroke")
+    func aBoxLeftOnAnotherPage() async throws {
+        try await create()
+        let tab = try await open()
+        try await waitUntil { tab.content != nil }
+        let first = tab.canvas, second = try await secondCanvas(in: tab)
+        tab.editor.select(.ink(.ball))
+        first.doubleTapped(at: CGPoint(x: 200, y: 200))
+        try await waitUntil { if case .editing = first.phase { true } else { false } }
+        guard case .editing(_, let box) = first.phase else { return }
+        box.insertText("milk")
+        settle(tab.runtime, at: 1)
+        commitStroke(on: second)
+        #expect(!tab.notebook.hasTextSession)
+        #expect(second.ink.strokes.count == 1)
+        tab.editor.undo()
+        #expect(second.ink.strokes.isEmpty, "the stroke, not the typing")
+        #expect(tab.content?.layers.count == 1)
+        #expect(await tab.leave() == .clean)
+    }
+
+    @Test("One page has a selection at a time: what is selected on another goes, and the editor knows of the one that stays")
+    func oneSelectionAcrossPages() async throws {
+        try await create()
+        let tab = try await open()
+        try await waitUntil { tab.content != nil }
+        tab.editor.select(.ink(.ball))
+        let first = tab.canvas, second = try await secondCanvas(in: tab)
+        for canvas in [first, second] { commitStroke(on: canvas) }
+        tab.editor.selectLasso()
+        for canvas in [first, second, first] {
+            canvas.selectStrokes(Set(canvas.ink.strokes.map(\.id)))
+            let other = canvas === first ? second : first
+            #expect(canvas.selection != nil && other.selection == nil)
+            // What the menus ask: whether the page being read has one.
+            #expect(tab.editor.hasSelection == (canvas === first))
+        }
+        first.tapped(at: CGPoint(x: 500, y: 700))
+        #expect(first.selection == nil && second.selection == nil && !tab.editor.hasSelection)
+        #expect(await tab.leave() == .clean)
+    }
+
+    @Test("A fill that lands after the eraser is taken leaves the eraser in the hand")
+    func aLateFillKeepsTheEraser() async throws {
+        try await create()
+        let tab = try await open()
+        tab.editor.select(.ink(.ball))
+        penDown(on: tab.canvas, at: CGPoint(x: 380, y: 300))
+        penMoves(on: tab.canvas, through: (1..<60).map { let a = Double($0) / 60 * 2 * .pi; return CGPoint(x: 300 + 80 * cos(a), y: 300 + 80 * sin(a)) })
+        penUp(on: tab.canvas, at: CGPoint(x: 380, y: 300), t: 2)
+        try await waitUntil { tab.strokesInCustody == 1 }
+        tab.editor.setEraserOptions(EraserOptions(highlighterOnly: false, switchesBack: true))
+        tab.editor.selectBucket()
+        penDown(on: tab.canvas, at: CGPoint(x: 300, y: 300))
+        penUp(on: tab.canvas, at: CGPoint(x: 300, y: 300), t: 0.06)
+        tab.editor.selectEraser()
+        try await waitUntil { tab.strokesInCustody == 2 }
+        if case .erase = tab.editor.tool {} else { Issue.record("the fill took the eraser away") }
+        #expect(await tab.leave() == .clean)
     }
 
     @Test("The tool chosen on the bar reaches the live canvas, and each eraser mode the menu picks reaches it too")

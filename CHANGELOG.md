@@ -913,6 +913,16 @@ becomes the first release when one is cut.
 - The tool wheel opens every time you squeeze or double-tap for it, also while
   the last one is still up. Before, a second squeeze showed nothing, and what
   was there took the Pencil's taps.
+- The app no longer quits when a notebook is closed with the tool wheel up, or
+  when you tap twice quickly with the text tool.
+- A text box you asked for no longer opens over your ink when you have started
+  writing before it appears.
+- With several pages in view, writing on one page ends the typing on another, so
+  Undo takes back what you just wrote. Opening Writing on a second page no
+  longer leaves the first one refusing ink, and only one page has something
+  selected at a time.
+- My notes load when you fold them away and open them again quickly.
+- The eraser stays in your hand when a fill lands just after you pick it up.
 - Search, covers, tasks and tags notice every change to a notebook, also one
   made on another iPad before your last edit here, and one made just after the
   iPad's clock was set back.

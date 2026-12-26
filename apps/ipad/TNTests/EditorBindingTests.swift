@@ -353,7 +353,7 @@ struct EditorBindingTests {
         let binding = EditorBinding(notebook: notebook, surface: surface)
         let page = notebook.pageIDs[0]
         var reported = 0
-        binding.onInkReported = { reported += 1 }
+        binding.onInkReported = { _, _ in reported += 1 }
         binding.windowChanged(to: [page])
         try await waitUntil { surface.installed.contains(page) }
         let (one, two) = (TestInk.drawing(strokes: 1), TestInk.drawing(strokes: 2))

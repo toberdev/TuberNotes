@@ -108,6 +108,8 @@ extension EditorViewModel {
 
     func writingRequested(on page: PageID, _ selection: CanvasSelection, bar: CGRect, around: CGRect) {
         guard !isReading, !selection.strokeIDs.isEmpty else { return }
+        // A page is told that its writing is no longer up before another's is.
+        finishHandwriting(keeping: true)
         handwritings += 1
         let next = Handwriting(id: handwritings, page: page, bar: bar, around: around, selection: selection)
         // The same writing again says what it said, and what the person made

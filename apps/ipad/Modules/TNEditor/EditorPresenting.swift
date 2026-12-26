@@ -150,7 +150,8 @@ extension EditorViewModel {
         binding.surface.installAside(nil, beside: page)
         Task {
             let ink = await notebook.takeUpAside(of: page)
-            guard showsAside, asidePage == page else { return }
+            // Also while they are folded away: they come up as they are here.
+            guard asidePage == page else { return }
             asideState = ink == nil ? .unreadable : .ready
             if let ink { binding.surface.installAside(ink, beside: page) }
         }

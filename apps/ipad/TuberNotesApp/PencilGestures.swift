@@ -69,7 +69,15 @@ final class PencilGestures: NSObject, UIPencilInteractionDelegate {
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
         workspace.pencil.noticed(.squeeze)
         if squeeze.phase == .began { hasSqueeze = isActive && isHere(squeeze.hoverPose?.location) }
-        guard hasSqueeze, isActive else { return }
+        guard hasSqueeze else { return }
+        guard isActive else {
+            // Something came up while it was held, and it still ends.
+            if squeeze.phase != .changed {
+                hasSqueeze = false
+                editor.pencilSqueezeCancelled()
+            }
+            return
+        }
         let writing = workspace.lassoOptions.squeezed, effect = workspace.pencil.effect(for: .squeeze)
         switch squeeze.phase {
         case .began:

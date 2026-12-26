@@ -841,6 +841,9 @@ package final class PagedCanvasController: UIViewController, CanvasSurface, Page
     /// reports. Returns the pages whose retire was deferred because a stroke
     /// is in flight; the notebook defers its own check by exactly those.
     package func retireAll() -> [PageID] {
+        // While there is still somebody to tell: the view goes later, and what
+        // it reports to may have gone by then.
+        putWheelAway()
         isTornDown = true
         tellAudience()
         aside?.stop()
@@ -2128,7 +2131,24 @@ package final class PagedCanvasController: UIViewController, CanvasSurface, Page
         return reporter.plyMoveRequested(on: page, selection, to: ply)
     }
 
-    func pageDidSelect(_ page: PageID, isSelecting: Bool) { reporter.selectionChanged(on: page, isSelecting: isSelecting) }
+    func pageTakesOver(_ page: PageID) {
+        for (other, canvas) in canvases where other != page { canvas.commitTextEditing() }
+    }
+
+    private var isLettingSelectionsGo = false
+
+    /// The editor knows of one selection, so there is one among the pages: what
+    /// is selected on another goes, and says so, before this one is told of.
+    func pageDidSelect(_ page: PageID, isSelecting: Bool) {
+        // Writing put away on another page is selected there for a moment as it
+        // lands, which is no reason for this one to go.
+        if isSelecting, !isLettingSelectionsGo {
+            isLettingSelectionsGo = true
+            defer { isLettingSelectionsGo = false }
+            for (other, canvas) in canvases where other != page { canvas.letSelectionGo() }
+        }
+        reporter.selectionChanged(on: page, isSelecting: isSelecting)
+    }
 
     func pageDidChangeInk(_ page: PageID, _ ink: Ink, drawn: InkStroke?) {
         // A canvas in `retiring` belongs to a page the list no longer names, so

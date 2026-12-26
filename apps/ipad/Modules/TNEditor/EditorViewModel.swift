@@ -543,7 +543,7 @@ package final class EditorViewModel {
         binding.onDrained = { [weak self] in self?.refreshMirrors() }
         // The ink report, not the drain: a drain also runs for a page turn
         // and an undo, and neither is a pass of the eraser.
-        binding.onInkReported = { [weak self] in self?.inkReported() }
+        binding.onInkReported = { [weak self] before, after in self?.inkReported(before, after) }
         // Asked, never copied: `didSet` does not run for the initial value,
         // and a second tab over the same palette would go stale anyway.
         binding.gesturesForStroke = { [weak self] in self?.strokeGestures ?? .off }
@@ -1064,9 +1064,17 @@ package final class EditorViewModel {
     }
 
     /// An erase that took something goes back to the tool held before, when the
-    /// eraser's option says so.
-    private func inkReported() {
+    /// eraser's option says so. A fill the paint bucket was still looking for
+    /// as the eraser was taken adds ink, or colors it again, and is no erase.
+    private func inkReported(_ before: Ink, _ after: Ink) {
         guard case .erase = tool, palette.eraserOptions.switchesBack else { return }
+        let held = Dictionary(after.strokes.map { ($0.id, $0) }) { first, _ in first }, old = Set(before.strokes.map(\.id))
+        let new = after.strokes.filter { !old.contains($0.id) }
+        let isErase = before.strokes.contains { stroke in
+            if let now = held[stroke.id] { return now != stroke }
+            return !new.contains { $0.recolored(stroke.pen.color, as: stroke.id) == stroke }
+        }
+        guard isErase else { return }
         if goesBackToLaser { setLaser(on: true) } else if let previous = previousTool { take(previous) }
     }
 
@@ -1642,10 +1650,10 @@ package final class EditorViewModel {
 
     package func importImage(_ data: Data) async { await importImages([data]) }
 
-    /// Onto the page being read, or where they were dropped.
-    package func importImages(_ images: [Data], at place: PageSpot? = nil) async {
+    /// Onto `page`, the page being read, or where they were dropped.
+    package func importImages(_ images: [Data], on page: PageID? = nil, at place: PageSpot? = nil) async {
         await contentChange { () async throws(FormatFault) in
-            try await notebook.importImages(images, on: place?.page ?? notebook.currentPageID, centredOn: place?.point)
+            try await notebook.importImages(images, on: place?.page ?? page ?? notebook.currentPageID, centredOn: place?.point)
         }
     }
 
@@ -1662,12 +1670,12 @@ package final class EditorViewModel {
 
     package func dismissImageBackgroundRemoval() { imageBackgroundRequest = nil }
 
-    /// A photo as the current page's paper. The notebook refuses a page that
+    /// A photo as the paper of `page`, or of the page being read. The notebook refuses a page that
     /// has ink or layers on it before it stores anything, because asset paper
     /// covers the whole page; the refusal reaches the bar through
     /// `lastContentError` like any other.
-    package func setPaper(photo data: Data) async {
-        await contentChange { () async throws(FormatFault) in try await notebook.importImageAsPaper(data, on: notebook.currentPageID) }
+    package func setPaper(photo data: Data, on page: PageID? = nil) async {
+        await contentChange { () async throws(FormatFault) in try await notebook.importImageAsPaper(data, on: page ?? notebook.currentPageID) }
     }
 
     /// One new page per PDF page, after the current one unless the request
