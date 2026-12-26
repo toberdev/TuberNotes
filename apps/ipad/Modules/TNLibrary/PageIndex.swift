@@ -51,10 +51,20 @@ package struct ReadableNotebook: Sendable {
     /// `region` (`Renderer.snapshot`). Nil when the page does not read.
     package func picture(of page: PageRecord, region: PageRect?, width: Int, height: Int) async -> Data? {
         guard let content = await content(page.id) else { return nil }
+        if let ground = page.boardGround {
+            guard let part = region ?? Renderer.occupied(content.layers, content.ink) else { return nil }
+            return await renderer.boardSnapshot(of: part, ground: ground, layers: content.layers, ink: content.ink, width: width, height: height)
+        }
         return await renderer.snapshot(
             geometry: page.geometry, paper: page.paper, layers: content.layers, ink: content.ink, beside: content.beside,
             region: region, width: width, height: height
         )
+    }
+
+    /// The part of a board that has something on it (`Renderer.occupied`): nil
+    /// when nothing has, and when it does not read.
+    package func occupied(of board: PageID) async -> PageRect? {
+        await content(board).flatMap { Renderer.occupied($0.layers, $0.ink) }
     }
 
     /// A closed notebook or whiteboard, read without a checkout: nothing

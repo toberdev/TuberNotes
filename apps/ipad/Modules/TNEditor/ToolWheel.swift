@@ -185,7 +185,7 @@ extension EditorViewModel {
         case .undo, .redo, .lastTool, .ask, .laser: nil
         }
         let isOffered = switch item {
-        case .tool(.text), .ask: !isWhiteboard
+        case .tool(.text): !isWhiteboard
         case .lastTool: hasLastTool
         default: true
         }

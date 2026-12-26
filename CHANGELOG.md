@@ -19,6 +19,9 @@ becomes the first release when one is cut.
   Notebooks go from iPad to iPad and aren't stored on the server; changes for an
   iPad that isn't open wait there up to 14 days, encrypted. New photos and
   PDFs sync while both iPads are open.
+- Ask works on whiteboards: about the whole board, or about what you circle with
+  the lasso. It can look closer at small writing, on a board or a page, leave
+  notes and write text on a board, and find things in your other whiteboards.
 - Delete several flashcards at once: tap Select in a deck's list of cards.
 - Share a recording's audio, from its menu.
 - Color palettes of your own, as many as you like, each with a name. Every tool

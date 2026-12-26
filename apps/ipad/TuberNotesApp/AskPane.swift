@@ -152,23 +152,28 @@ final class AskTab {
         attached.compactMap { offset in editor.askablePage(offset: offset).map { (offset, $0) } }
     }
 
-    /// What one question attaches, chip by chip: a whole page, or the part
-    /// of one a lasso selected.
+    /// What one question attaches, chip by chip: a whole page or board, or
+    /// the part of one a lasso selected; and, beside a big board, the part of
+    /// it on the screen.
     struct Picture {
         let page: EditorViewModel.AskablePage
-        /// Nil for the whole page.
+        /// Nil for the whole page, and for all that is on a board.
         let region: PageRect?
+        var isOnScreen = false
 
-        var chip: String { region == nil ? "Page \(page.number)" : "Selection, page \(page.number)" }
+        var chip: String { region == nil ? page.title : "Selection, \(page.place)" }
         /// What the model is told the picture is.
-        var title: String { region == nil ? "page \(page.number)" : "the part of page \(page.number) the person selected" }
+        var title: String {
+            if region == nil { return page.isBoard ? "all that is on \(page.called)" : page.place }
+            return "the part of \(page.called) \(isOnScreen ? "on their screen" : "the person selected")"
+        }
 
         /// The picture's pixels and how they map to the page: a page from its
         /// corner at the largest size the provider reads as it is; a
-        /// selection from its own corner, at no more than a few pixels a
-        /// point.
-        func frame(in limits: ImageLimits) -> (size: (width: Int, height: Int), origin: PagePoint, scale: Double) {
-            guard let region else {
+        /// selection, and what is `occupied` of a board, from its own corner,
+        /// at no more than a few pixels a point.
+        func frame(in limits: ImageLimits, occupied: PageRect? = nil) -> (size: (width: Int, height: Int), origin: PagePoint, scale: Double) {
+            guard let region = region ?? occupied else {
                 let size = limits.largest(forPageWidth: page.geometry.width, height: page.geometry.height)
                 return (size, PagePoint(x: 0, y: 0), Double(size.width) / page.geometry.width)
             }
@@ -199,15 +204,23 @@ final class AskTab {
             question,
             attaching: pictures.map { AskAttachment(title: $0.chip) },
             draw: { [toolbox] in
+                toolbox.startQuestion()
                 var images: [AskImage] = []
                 for picture in pictures {
-                    guard let image = await Self.draw(picture, in: limits, on: editor, for: toolbox) else { return nil }
-                    images.append(image)
+                    switch await Self.draw(picture, in: limits, on: editor, for: toolbox) {
+                    case .drawn(let image): images.append(image)
+                    case .empty: break
+                    case .unreadable: return nil
+                    }
                 }
                 // The page they are on goes too, as it is now, unless the
                 // model has it so already or a chip just drew it.
                 if let page = toolbox.pageToSend(), !pictures.contains(where: { $0.region == nil && $0.page.id == page.id }),
-                   let image = await Self.draw(Picture(page: page, region: nil), in: limits, on: editor, for: toolbox) {
+                   case .drawn(let image) = await Self.draw(Picture(page: page, region: nil), in: limits, on: editor, for: toolbox) {
+                    images.append(image)
+                }
+                if let (page, part) = await toolbox.partToSend(in: limits),
+                   case .drawn(let image) = await Self.draw(Picture(page: page, region: part, isOnScreen: true), in: limits, on: editor, for: toolbox) {
                     images.append(image)
                 }
                 return images
@@ -229,20 +242,35 @@ final class AskTab {
     /// The page whose lasso the answer being worked on is about.
     var workingLasso: PageID? { isWorking && lassoed?.turn == session.turns.last?.id ? lassoed?.page : nil }
 
+    private enum Drawn {
+        case drawn(AskImage)
+        /// A board with nothing on it, which the model is told instead.
+        case empty
+        case unreadable
+    }
+
     /// One picture, drawn and numbered.
-    private static func draw(_ picture: Picture, in limits: ImageLimits, on editor: EditorViewModel, for toolbox: NotebookToolbox) async -> AskImage? {
+    private static func draw(_ picture: Picture, in limits: ImageLimits, on editor: EditorViewModel, for toolbox: NotebookToolbox) async -> Drawn {
         let page = picture.page
-        let (size, origin, scale) = picture.frame(in: limits)
         let version = editor.version(of: page.id)
-        guard let png = await editor.picture(of: page.id, region: picture.region, width: size.width, height: size.height) else { return nil }
+        var region = picture.region
+        if page.isBoard, region == nil {
+            region = await editor.occupied(of: page.id)
+            guard region != nil else {
+                toolbox.foundEmpty(page)
+                return .empty
+            }
+        }
+        let (size, origin, scale) = picture.frame(in: limits, occupied: region)
+        guard let png = await editor.picture(of: page.id, region: region, width: size.width, height: size.height) else { return .unreadable }
         let number = toolbox.number(
             NoteFrame(
-                page: page.id, pageNumber: page.number, pageSize: (page.geometry.width, page.geometry.height),
+                page: page.id, pageNumber: page.number, pageSize: page.isBoard ? nil : (page.geometry.width, page.geometry.height),
                 origin: origin, scale: scale, pixels: (size.width, size.height)
             ),
-            version: picture.region == nil ? version : nil
+            version: picture.region == nil || picture.isOnScreen ? version : nil, onScreen: picture.isOnScreen ? region : nil
         )
-        return AskImage(png: png, width: size.width, height: size.height, title: picture.title, number: number)
+        return .drawn(AskImage(png: png, width: size.width, height: size.height, title: picture.title, number: number))
     }
 
     /// A question about the page on screen. It goes along by itself, but
@@ -291,7 +319,7 @@ final class AskTab {
                 }
             } else {
                 for note in notes {
-                    outcomes[note.index] = .refused("page \(note.placed.pageNumber) could not take notes just then")
+                    outcomes[note.index] = .refused("\(editor.isWhiteboard ? "board" : "page") \(note.placed.pageNumber) could not take notes just then")
                 }
             }
         }

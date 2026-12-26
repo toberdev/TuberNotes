@@ -70,6 +70,20 @@ final class BoardCanvasTests: HostingSuite {
         _ = runtime.retireAll()
     }
 
+    @Test("A loop on a board offers Ask, for what is there and for nothing, and asks about where it is")
+    func aLoopIsAskedAbout() throws {
+        let reporter = RecordingReporter()
+        let boards = boards(1)
+        let runtime = opened(reporter, boards, camera: BoardCamera(centre: CGPoint(x: -500, y: -500), zoom: 1))
+        let canvas = try #require(runtime.canvases[boards[0].id])
+        canvas.finishLasso(.rectangle, through: [CGPoint(x: -600, y: -560), CGPoint(x: -460, y: -500)])
+        canvas.showSelectionBar()
+        #expect(canvas.selectionBar?.offer.ask == true)
+        canvas.performSelectionAction(.ask)
+        #expect(reporter.asks.map(\.region) == [PageRect(x: -600, y: -560, width: 140, height: 60)])
+        _ = runtime.retireAll()
+    }
+
     @Test("At rest a board holds no canvas and no page, and is looked at from the same place when it is up again")
     func restsAndComesBack() throws {
         let reporter = RecordingReporter()

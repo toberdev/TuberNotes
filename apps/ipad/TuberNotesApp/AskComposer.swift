@@ -3,6 +3,7 @@ import TNAssistant
 import TNCore
 import TNEditor
 import TNModel
+import TNRender
 import UIKit
 
 /// Where a question is put. Docked, it is a white card: what is attached,
@@ -97,10 +98,11 @@ struct AskComposer: View {
 
     private var placeholder: String {
         if ask.selection != nil { return "Ask about the selection" }
+        let page = editor.isWhiteboard ? "board" : "page"
         // The page on screen goes with the question on its own, unless only
         // what is attached may be looked at.
-        if ask.attached.isEmpty { return workspace.askPreferences.reach == .attached ? "Ask a question" : "Ask about this page" }
-        return ask.attached.count == 1 ? "Ask about this page" : "Ask about these pages"
+        if ask.attached.isEmpty { return workspace.askPreferences.reach == .attached ? "Ask a question" : "Ask about this \(page)" }
+        return ask.attached.count == 1 ? "Ask about this \(page)" : "Ask about these \(page)s"
     }
 
     private var field: some View {
@@ -123,7 +125,7 @@ struct AskComposer: View {
     private var addContext: some View {
         // The pages beside this one, and this one, that are not attached yet.
         let pages = [0, -1, 1].compactMap { offset in
-            ask.attached.contains(offset) ? nil : editor.askablePage(offset: offset).map { (offset: offset, number: $0.number) }
+            ask.attached.contains(offset) ? nil : editor.askablePage(offset: offset).map { (offset: offset, title: $0.title, number: $0.number) }
         }
         return Menu {
             Section {
@@ -136,14 +138,14 @@ struct AskComposer: View {
             }
             .disabled(!canAsk || session.isAnswering)
             ForEach(pages, id: \.offset) { page in
-                Button(page.offset == 0 ? "This page (\(page.number))" : "Page \(page.number)", icon: .page) {
+                Button(page.offset == 0 ? "This \(editor.isWhiteboard ? "board" : "page") (\(page.number))" : page.title, icon: editor.isWhiteboard ? .whiteboard : .page) {
                     withAnimation(MacaronCurve.motion(MacaronCurve.arrive, reduced: reduceMotion)) {
                         ask.attached.append(page.offset)
                         ask.attached.sort()
                     }
                 }
             }
-            Button("Select on the page", icon: .lasso) { editor.selectLasso() }
+            Button("Select on the \(editor.isWhiteboard ? "board" : "page")", icon: .lasso) { editor.selectLasso() }
         } label: {
             IconView(.plus)
                 .font(Macaron.body(.body))
@@ -385,11 +387,11 @@ struct AttachmentChip: View {
     /// Concentric with the composer's own corner.
     private static let radius = MacaronRadius.inside(AskComposer.radius, by: Spacing.s)
 
-    private var title: String { region == nil ? "Page \(page.number)" : "Selection" }
+    private var title: String { region == nil ? page.title : "Selection" }
 
     private var pictureSize: CGSize {
         let height = Self.height - 2 * Self.inset
-        let ratio = region.map { $0.width / max($0.height, 1) } ?? page.geometry.width / page.geometry.height
+        let ratio = region.map { $0.width / max($0.height, 1) } ?? (page.isBoard ? 1 / Renderer.boardAspect : page.geometry.width / page.geometry.height)
         return CGSize(width: min(max(height * ratio, height * 0.7), Self.widest), height: height)
     }
 
@@ -418,7 +420,7 @@ struct AttachmentChip: View {
                     .contentShape(Rectangle().inset(by: -Spacing.xs))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(region == nil ? "Remove page \(page.number)" : "Remove the selection")
+            .accessibilityLabel(region == nil ? "Remove \(page.place)" : "Remove the selection")
         }
         .task(id: Drawn(page: page.id, region: region)) { await draw() }
     }

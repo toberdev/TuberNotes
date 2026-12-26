@@ -5,6 +5,7 @@ import Foundation
 /// here, beside the instructions it goes with.
 package enum AskTool: String, Sendable, CaseIterable {
     case look = "look_at_page"
+    case lookCloser = "look_closer"
     case read = "read_pages"
     case search = "search_notes"
     case list = "list_notebooks"
@@ -29,18 +30,31 @@ package enum AskTool: String, Sendable, CaseIterable {
     }
 
     package var definition: ToolDefinition {
-        let notebook = ("notebook", JSONValue.words("The notebook's name, or empty for the one that is open."))
+        let notebook = ("notebook", JSONValue.words("The notebook's or whiteboard's name, or empty for the one that is open."))
         return switch self {
         case .look:
             ToolDefinition(
                 name: rawValue,
-                description: "See a page as a picture: its handwriting, drawings and layout. Use it when how something is written or drawn matters, or before placing a note on a page you have not seen.",
-                schema: .shape([notebook, ("page", .whole("The page's number, from 1."))])
+                description: "See a page, or all that is on a whiteboard's board, as a picture: its handwriting, drawings and layout. Use it when how something is written or drawn matters, or before placing a note on a page you have not seen.",
+                schema: .shape([notebook, ("page", .whole("The page's or board's number, from 1."))])
+            )
+        case .lookCloser:
+            ToolDefinition(
+                name: rawValue,
+                description: "See part of a picture you were given drawn larger, from the page or board as it is now. Use it when something is too small to read, as writing on a big whiteboard often is.",
+                schema: .shape([
+                    ("image", .whole("The picture's number.")),
+                    ("box", .object([
+                        "type": .string("array"),
+                        "items": .object(["type": .string("number")]),
+                        "description": .string("[x0, y0, x1, y1]: the part to see, in pixels of that picture, from its top left corner."),
+                    ])),
+                ])
             )
         case .read:
             ToolDefinition(
                 name: rawValue,
-                description: "Read the words on up to 10 pages: typed text, textbook text, and handwriting as recognized, which can be wrong. Cheaper than looking.",
+                description: "Read the words on up to 10 pages or boards: typed text, textbook text, and handwriting as recognized, which can be wrong. Cheaper than looking.",
                 schema: .shape([notebook, ("from", .whole("The first page's number.")), ("to", .whole("The last page's number."))])
             )
         case .search:
@@ -50,7 +64,7 @@ package enum AskTool: String, Sendable, CaseIterable {
                 schema: .shape([("query", .words("The words to find.")), ("notebook", .words("One notebook's name to look only there, or empty for everywhere you may look."))])
             )
         case .list:
-            ToolDefinition(name: rawValue, description: "List the notebooks you may look in, with their folders and how many pages each has.", schema: .shape([]))
+            ToolDefinition(name: rawValue, description: "List the notebooks and whiteboards you may look in, with their folders and how many pages or boards each has.", schema: .shape([]))
         case .show:
             ToolDefinition(
                 name: rawValue,
@@ -60,13 +74,13 @@ package enum AskTool: String, Sendable, CaseIterable {
         case .addText:
             ToolDefinition(
                 name: rawValue,
-                description: "Write typed text on a page of the open notebook, under what is there. For something they asked to have written in; a remark about their work is a note instead.",
-                schema: .shape([("page", .whole("The page's number.")), ("text", .words("What to write, in plain text with line breaks."))])
+                description: "Write typed text on a page or board of the open notebook, under what is there. For something they asked to have written in; a remark about their work is a note instead.",
+                schema: .shape([("page", .whole("The page's or board's number.")), ("text", .words("What to write, in plain text with line breaks."))])
             )
         case .addPage:
             ToolDefinition(
                 name: rawValue,
-                description: "Add a page to the open notebook with typed text on it, such as a summary they asked for.",
+                description: "Add a page to the open notebook, not to a whiteboard, with typed text on it, such as a summary they asked for.",
                 schema: .shape([("after", .whole("The number of the page it goes after.")), ("text", .words("What to write on it, in plain text with line breaks. About 350 words fit."))])
             )
         case .remember:

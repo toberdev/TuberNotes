@@ -556,7 +556,7 @@ struct EditorView: View {
     private var isFinding: Bool { workspace.find.notebook == editor.notebookID }
 
     private var isAskFloating: Bool {
-        workspace.isAskOpen && !editor.isWhiteboard && (workspace.askPlacement == .floating || !AskLayout.canDock(in: canvasSize.width))
+        workspace.isAskOpen && (workspace.askPlacement == .floating || !AskLayout.canDock(in: canvasSize.width))
     }
 
     /// What Find's panel takes under the chrome while it is up, which the

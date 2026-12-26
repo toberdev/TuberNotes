@@ -1,10 +1,35 @@
 import CoreGraphics
+import Foundation
 import TNCore
 import TNModel
 
-/// Pictures of part of a board: its cover in the library and its cell in the
-/// boards' sidebar. The whole of one is never drawn.
+/// Pictures of part of a board: its cover in the library, its cell in the
+/// boards' sidebar, and what a question about it carries. The whole of one is
+/// never drawn.
 extension Renderer {
+    /// How far round what is on a board a picture of all of it goes.
+    static let surrounding: CGFloat = 24
+
+    /// The part of a board that has something on it, and a little round that;
+    /// nil for a board with nothing. The assistant's notes are not of it.
+    package static func occupied(_ layers: [Layer], _ ink: Ink) -> PageRect? {
+        let all = layers.reduce(ink.bounds) { $1.isNote ? $0 : $0.union(reach(of: $1)) }
+        guard !all.isNull else { return nil }
+        let part = all.insetBy(dx: -surrounding, dy: -surrounding).integral.intersection(PageGeometry.board.rect)
+        return part.isNull || part.isEmpty ? nil : PageRect(x: part.minX, y: part.minY, width: part.width, height: part.height)
+    }
+
+    /// `region` of a board as a PNG, on its ground and by day, for a question
+    /// about it: `snapshot`, of what has no edges.
+    package func boardSnapshot(of region: PageRect, ground: BoardGround, layers: [Layer], ink: Ink, width: Int, height: Int) async -> Data? {
+        TNPrecondition.require(region.isValid && width > 0 && height > 0, "a snapshot has an area: \(region), \(width) x \(height)")
+        guard let image = await picture(
+            of: CGRect(x: region.x, y: region.y, width: region.width, height: region.height), ground: ground, layers: layers, ink: ink,
+            width: width, height: height, appearance: .light
+        ) else { return nil }
+        return Self.encode(image, as: "public.png" as CFString)
+    }
+
     /// A board's picture is as tall as this for each point of width, the
     /// shape of the covers it sits among.
     package static let boardAspect: Double = 4.0 / 3

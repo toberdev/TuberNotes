@@ -19,14 +19,21 @@ import TNRender
 /// (`Docs/Contract.md`, *Locked notebooks*).
 @MainActor
 final class LibraryReader {
-    /// A notebook in the library and not in the trash.
+    /// A notebook or a whiteboard in the library and not in the trash.
     struct Entry: Sendable, Equatable, Identifiable {
         let id: NotebookID
         let name: String
         /// The path of the folder it is in; empty at the top.
         let folder: String
+        /// Its pages, or its boards.
         let pageCount: Int
         let modified: Date
+        let isBoard: Bool
+
+        /// "page", or "board" in a whiteboard.
+        var word: String { isBoard ? "board" : "page" }
+        /// "1 page", "3 boards".
+        var count: String { "\(pageCount) \(word)\(pageCount == 1 ? "" : "s")" }
     }
 
     typealias Line = PageLine
@@ -75,17 +82,17 @@ final class LibraryReader {
     /// Why nothing was read, in words the model is told.
     enum Fault: Error, Equatable, CustomStringConvertible {
         case noNotebook
-        case noPage(notebook: String, count: Int, asked: ClosedRange<Int>)
+        case noPage(notebook: String, count: Int, asked: ClosedRange<Int>, isBoard: Bool = false)
         case unreadableNotebook(String)
-        case unreadablePage(notebook: String, number: Int)
+        case unreadablePage(notebook: String, number: Int, isBoard: Bool = false)
 
         var description: String {
             switch self {
             case .noNotebook: "That notebook isn't in the library."
-            case .noPage(let name, let count, let asked):
-                "\(name) has \(count == 1 ? "1 page" : "\(count) pages"), so there is no page \(asked.lowerBound)."
+            case .noPage(let name, let count, let asked, let isBoard):
+                "\(name) has \(count) \(isBoard ? "board" : "page")\(count == 1 ? "" : "s"), so there is no \(isBoard ? "board" : "page") \(asked.lowerBound)."
             case .unreadableNotebook(let name): "\(name) can't be read."
-            case .unreadablePage(let name, let number): "Page \(number) of \(name) can't be read."
+            case .unreadablePage(let name, let number, let isBoard): "\(isBoard ? "Board" : "Page") \(number) of \(name) can't be read."
             }
         }
     }
@@ -145,21 +152,22 @@ final class LibraryReader {
 
     // MARK: Which notebooks
 
-    /// Every notebook, in the library's order.
+    /// Every notebook and whiteboard, in the library's order.
     func notebooks(for asker: NotebookID? = nil) async -> [Entry] {
         var entries: [Entry] = []
         for (id, item) in await items(for: asker) {
+            let isBoard = item.document == .whiteboard
             if let editor = editor(id) {
-                entries.append(Entry(id: id, name: item.name, folder: item.parentPath, pageCount: editor.pageCount, modified: item.modifiedAt))
+                entries.append(Entry(id: id, name: item.name, folder: item.parentPath, pageCount: editor.pageCount, modified: item.modifiedAt, isBoard: isBoard))
                 continue
             }
             if counted[id]?.mark != item.mark {
                 // One that does not read has no pages to offer.
-                let pages = try? await ReadableNotebook.closed(id, in: library.store.space).pages().count
+                let pages = try? await ReadableNotebook.closed(id, isBoard: isBoard, in: library.store.space).pages().count
                 counted[id] = (item.mark, pages ?? 0)
             }
             entries.append(Entry(
-                id: id, name: item.name, folder: item.parentPath, pageCount: counted[id]?.pages ?? 0, modified: item.modifiedAt
+                id: id, name: item.name, folder: item.parentPath, pageCount: counted[id]?.pages ?? 0, modified: item.modifiedAt, isBoard: isBoard
             ))
         }
         let present = Set(entries.map(\.id))
@@ -167,22 +175,19 @@ final class LibraryReader {
         return entries
     }
 
-    /// The live notebooks, in the library's order. Two entries that name one
-    /// notebook are the first of them.
-    /// A whiteboard is not one of them: a board has no page to draw whole
-    /// for a model, and the pane is not offered over one either. The
-    /// person's own search looks in them (`places()`).
+    /// The live notebooks and whiteboards, in the library's order. Two entries
+    /// that name one notebook are the first of them.
     private func items(for asker: NotebookID?) async -> [(id: NotebookID, item: TNLibrary.LibraryItem)] {
         var seen: Set<NotebookID> = []
         return ((try? await library.tree()) ?? []).compactMap { item in
-            guard let id = item.notebookID, item.document != .whiteboard, library.locks.mayRead(id, from: asker), seen.insert(id).inserted else { return nil }
+            guard let id = item.notebookID, library.locks.mayRead(id, from: asker), seen.insert(id).inserted else { return nil }
             return (id, item)
         }
     }
 
-    private func name(of notebook: NotebookID, for asker: NotebookID?) async throws(Fault) -> String {
+    private func named(_ notebook: NotebookID, for asker: NotebookID?) async throws(Fault) -> (name: String, isBoard: Bool) {
         guard let found = await items(for: asker).first(where: { $0.id == notebook }) else { throw .noNotebook }
-        return found.item.name
+        return (found.item.name, found.item.document == .whiteboard)
     }
 
     // MARK: Words
@@ -191,14 +196,14 @@ final class LibraryReader {
     /// Each is read if it was not already. Throws a `Fault` for a range that
     /// starts past the last page, and for a page that does not read.
     func text(of notebook: NotebookID, pages: ClosedRange<Int>, for asker: NotebookID? = nil) async throws -> [PageText] {
-        let name = try await name(of: notebook, for: asker)
+        let (name, isBoard) = try await named(notebook, for: asker)
         // What is typed so far is what the person means by the page, as it
         // is for a picture of it.
         editor(notebook)?.commitTextEditing()
-        let source = readable(notebook, for: asker)
+        let source = readable(notebook, isBoard: isBoard, for: asker)
         guard let all = try? await source.pages() else { throw Fault.unreadableNotebook(name) }
         guard pages.lowerBound >= 1, pages.lowerBound <= all.count else {
-            throw Fault.noPage(notebook: name, count: all.count, asked: pages)
+            throw Fault.noPage(notebook: name, count: all.count, asked: pages, isBoard: isBoard)
         }
         var texts: [PageText] = []
         for number in pages.lowerBound...min(pages.upperBound, all.count) {
@@ -207,7 +212,7 @@ final class LibraryReader {
                 texts.append(PageText(page: page.record.id, number: number, lines: try await index.lines(on: page, of: source)))
             } catch {
                 try Task.checkCancellation()
-                throw Fault.unreadablePage(notebook: name, number: number)
+                throw Fault.unreadablePage(notebook: name, number: number, isBoard: isBoard)
             }
         }
         return texts
@@ -217,12 +222,12 @@ final class LibraryReader {
     /// in the library, or in the trash, is not searched. Pages not read yet
     /// are read for up to six seconds.
     func search(_ query: String, in notebooks: [NotebookID], for asker: NotebookID? = nil) async -> SearchResult {
-        let names = Dictionary(await items(for: asker).map { ($0.id, $0.item.name) }, uniquingKeysWith: { first, _ in first })
-        let found = await index.search(query, in: notebooks.filter { names[$0] != nil }.map { readable($0, for: asker) })
+        let items = Dictionary(await items(for: asker).map { ($0.id, $0.item) }, uniquingKeysWith: { first, _ in first })
+        let found = await index.search(query, in: notebooks.compactMap { id in items[id].map { readable(id, isBoard: $0.document == .whiteboard, for: asker) } })
         return SearchResult(
             hits: found.hits.map { hit in
                 Hit(
-                    notebook: hit.notebook, name: names[hit.notebook] ?? "", page: hit.page, number: hit.number,
+                    notebook: hit.notebook, name: items[hit.notebook]?.name ?? "", page: hit.page, number: hit.number,
                     passage: hit.passage, region: hit.region
                 )
             },
@@ -462,14 +467,22 @@ final class LibraryReader {
 
     // MARK: Pictures
 
+    /// Whether board `number` of a whiteboard reads and has nothing on it.
+    func isEmpty(board number: Int, of whiteboard: NotebookID, for asker: NotebookID? = nil) async -> Bool {
+        let source = readable(whiteboard, isBoard: true, for: asker)
+        guard let pages = try? await source.pages(), pages.indices.contains(number - 1), await source.content(pages[number - 1].record.id) != nil else { return false }
+        return await source.occupied(of: pages[number - 1].record.id) == nil
+    }
+
     /// Page `number`, from 1, or the part of it in `region`, at the size a
     /// provider with `limits` reads as it is: the size a question's own
     /// picture has (`AskTab.Picture.frame`). A region is taken as far as the
-    /// page goes. Nil for no such notebook or page, a region off the page,
-    /// and a page that does not read.
+    /// page goes. All of a board is what is on it. Nil for no such notebook or
+    /// page, a region off the page, a board with nothing on it, and a page
+    /// that does not read.
     func picture(of notebook: NotebookID, page number: Int, region: PageRect?, in limits: ImageLimits, for asker: NotebookID? = nil) async -> Picture? {
-        guard (try? await name(of: notebook, for: asker)) != nil else { return nil }
-        let source = readable(notebook, for: asker)
+        guard let isBoard = (try? await named(notebook, for: asker))?.isBoard else { return nil }
+        let source = readable(notebook, isBoard: isBoard, for: asker)
         guard let pages = try? await source.pages(), pages.indices.contains(number - 1) else { return nil }
         let record = pages[number - 1].record
         let geometry = record.geometry
@@ -477,6 +490,9 @@ final class LibraryReader {
         if let region {
             guard let onPage = region.within(geometry) else { return nil }
             part = onPage
+        } else if geometry.isBoard {
+            guard let occupied = await source.occupied(of: record.id) else { return nil }
+            part = occupied
         }
         let size = part.map { limits.largest(forRegionWidth: $0.width, height: $0.height) }
             ?? limits.largest(forPageWidth: geometry.width, height: geometry.height)
@@ -511,11 +527,12 @@ struct TagPlace: Sendable, Equatable, Identifiable {
 }
 
 extension PageRect {
-    /// As much of the rect as is on a page of `geometry`, or nil for none.
+    /// As much of the rect as is on a page or a board of `geometry`, or nil
+    /// for none.
     fileprivate func within(_ geometry: PageGeometry) -> PageRect? {
         guard isValid else { return nil }
-        let left = max(0, x), top = max(0, y)
-        let part = PageRect(x: left, y: top, width: min(geometry.width, x + width) - left, height: min(geometry.height, y + height) - top)
+        let edge = geometry.rect, left = max(edge.minX, x), top = max(edge.minY, y)
+        let part = PageRect(x: left, y: top, width: min(edge.maxX, x + width) - left, height: min(edge.maxY, y + height) - top)
         return part.isValid ? part : nil
     }
 }

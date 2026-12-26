@@ -309,7 +309,7 @@ private struct AskTurnView: View {
                 if !turn.attachments.isEmpty {
                     HStack(spacing: Spacing.xs) {
                         ForEach(turn.attachments, id: \.self) { attachment in
-                            Label(attachment.title, icon: attachment.title.hasPrefix("Selection") ? .lasso : .page)
+                            Label(attachment.title, icon: attachment.title.hasPrefix("Selection") ? .lasso : attachment.title.hasPrefix("Board") ? .whiteboard : .page)
                                 .font(Macaron.body(.caption))
                                 .foregroundStyle(theme.muted.color)
                                 .labelStyle(.titleAndIcon)
@@ -664,10 +664,11 @@ private struct AskNoteRow: View {
         case .refused(let reason): return "Not placed: \(reason)"
         case .placed(_, let layer, let number):
             if isOnPage { return nil }
+            let place = editor.isWhiteboard ? "board" : "page"
             return switch ask.resolved[layer] {
-            case .kept: "Kept as text on page \(number)"
+            case .kept: "Kept as text on \(place) \(number)"
             case .dismissed: "Dismissed"
-            case nil: "No longer on page \(number)"
+            case nil: "No longer on \(place) \(number)"
             }
         }
     }
@@ -723,7 +724,7 @@ struct AskNotesCard: View {
                     .font(Macaron.title(.subheadline))
                     .foregroundStyle(theme.text.color)
                 Spacer(minLength: Spacing.s)
-                Text(count == 1 ? "1 on this page" : "\(count) on this page")
+                Text("\(count) on this \(editor.isWhiteboard ? "board" : "page")")
                     .font(Macaron.body(.footnote).monospacedDigit())
                     .foregroundStyle(theme.muted.color)
                 PaneButton(name: isHidden ? "Show" : "Hide", icon: isHidden ? .eyeOff : .eye) {

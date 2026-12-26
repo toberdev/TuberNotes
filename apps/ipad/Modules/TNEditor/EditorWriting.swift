@@ -28,6 +28,9 @@ extension EditorViewModel {
     /// them.
     private static let writingMargin = 48.0
     private static let writingGap = 24.0
+    /// How wide the words are on a board, which has no sides: a page's width
+    /// of them.
+    private static let boardWriting = 520.0
 
     /// `words` in a text box under everything on `page`, as wide as its
     /// margins allow, as one undo step. The page is brought on screen, so
@@ -39,13 +42,20 @@ extension EditorViewModel {
         guard await isReady(page) else { return .failure(.notReady) }
         let style = palette.text.style
         let runs = [TextRun(string: words, style: style)]
-        let width = record.geometry.width - 2 * Self.writingMargin
+        let isBoard = record.geometry.isBoard
+        let width = isBoard ? Self.boardWriting : record.geometry.width - 2 * Self.writingMargin
         let height = Double(TextTypesetting.size(of: runs, width: CGFloat(width)).height)
         guard let ground = await notebook.noteGround(of: page) else { return .failure(.notReady) }
-        let foot = (ground.content + ground.labels).map { $0.y + $0.height }.max()
-        let y = foot.map { $0 + Self.writingGap } ?? Self.writingMargin
-        guard y + height <= record.geometry.height - Self.writingGap else { return .failure(.noRoom) }
-        let box = PageRect(x: Self.writingMargin, y: y, width: width, height: height)
+        let there = ground.content + ground.labels
+        let foot = there.map { $0.y + $0.height }.max()
+        let edge = record.geometry.rect, centre = notebook.camera(of: page).centre
+        let y = foot.map { $0 + Self.writingGap } ?? (isBoard ? centre.y - height / 2 : Self.writingMargin)
+        guard y + height <= edge.maxY - Self.writingGap else { return .failure(.noRoom) }
+        // On a board, in line with what is there, or in the middle of the
+        // screen.
+        let left = there.map(\.x).min() ?? centre.x - width / 2
+        let x = isBoard ? min(max(left, edge.minX), edge.maxX - width) : Self.writingMargin
+        let box = PageRect(x: x, y: y, width: width, height: height)
         let layer = Layer(id: LayerID(), transform: .identity, payload: .text(TextLayer(rect: box, runs: runs, alignment: .leading)))
         guard !isReading else { return .failure(.openToRead) }
         do {
@@ -55,6 +65,10 @@ extension EditorViewModel {
             return .failure(.notReady)
         }
         binding.drain()
+        if isBoard {
+            binding.surface.reveal(CGRect(x: box.x, y: box.y, width: box.width, height: box.height), on: page)
+            _ = scroll(to: page)
+        }
         return .success(())
     }
 

@@ -36,12 +36,12 @@ struct AskSourcePeek: View {
                     .font(Macaron.title(.subheadline))
                     .foregroundStyle(theme.text.color)
                     .lineLimit(1)
-                Text("Page \(source.pageNumber)")
+                Text("\(source.isBoard ? "Board" : "Page") \(source.pageNumber)")
                     .font(Macaron.body(.footnote).monospacedDigit())
                     .foregroundStyle(theme.muted.color)
                 Spacer(minLength: 0)
                 Button(action: onOpen) {
-                    Text("Open page")
+                    Text(source.isBoard ? "Open board" : "Open page")
                         .font(Macaron.title(.footnote))
                         .foregroundStyle(theme.accent.color)
                         .frame(minHeight: 44)
@@ -75,11 +75,11 @@ struct AskSourcePeek: View {
                 .frame(maxHeight: Self.tallest)
                 .background(theme.paper.color)
                 .transition(.opacity)
-                .accessibilityLabel("Page \(source.pageNumber) of \(source.name)")
+                .accessibilityLabel("\(source.isBoard ? "Board" : "Page") \(source.pageNumber) of \(source.name)")
         } else {
             ZStack {
                 if failed {
-                    Text("This page is gone")
+                    Text(source.isBoard ? "This board is gone" : "This page is gone")
                         .font(Macaron.body(.footnote))
                         .foregroundStyle(theme.muted.color)
                 } else {
@@ -98,10 +98,15 @@ struct AskSourcePeek: View {
             failed = true
             return
         }
-        let page = CGRect(x: 0, y: 0, width: whole.geometry.width, height: whole.geometry.height)
+        // All of a board is what is on it.
+        let page = CGRect(x: whole.origin.x, y: whole.origin.y, width: Double(whole.width) / whole.scale, height: Double(whole.height) / whole.scale)
         let marked = source.region.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
-        // The page's full width, so the passage is where it is on the page.
-        let part = marked.map { CGRect(x: 0, y: $0.minY - around, width: page.width, height: $0.height + 2 * around).intersection(page) } ?? page
+        // The page's full width, so the passage is where it is on the page. A
+        // board can be too wide for that.
+        let part = marked.map { mark in
+            (source.isBoard ? mark.insetBy(dx: -around, dy: -around) : CGRect(x: 0, y: mark.minY - around, width: page.width, height: mark.height + 2 * around))
+                .intersection(page)
+        } ?? page
         guard let picture = await reader.picture(
             of: source.notebook, page: source.pageNumber,
             region: PageRect(x: part.minX, y: part.minY, width: part.width, height: part.height), in: limits, for: asker

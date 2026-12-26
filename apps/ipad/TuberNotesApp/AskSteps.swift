@@ -215,7 +215,7 @@ extension AskSource {
         guard name.count > most else { return title }
         var cut = name.prefix(most)
         if let space = cut.lastIndex(of: " ") { cut = cut[..<space] }
-        return "\(cut.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)))…, p. \(pageNumber)"
+        return "\(cut.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)))…, \(shortPlace)"
     }
 }
 
@@ -351,15 +351,16 @@ enum AskSummary {
     private static func deed(of done: [AskStep]) -> String? {
         guard let first = done.first else { return nil }
         var pages: Set<PageID> = [], notebooks: Set<NotebookID> = []
-        var read: AskSource?
+        var read: AskSource?, boards = 0
         for source in done.filter({ $0.kind == .read || $0.kind == .look }).flatMap(\.sources) {
-            pages.insert(source.page)
+            if pages.insert(source.page).inserted, source.isBoard { boards += 1 }
             notebooks.insert(source.notebook)
             read = source
         }
         if let read {
             if pages.count == 1 { return "Read \(read.chip)" }
-            return "Read \(pages.count) pages in \(notebooks.count == 1 ? read.name : "\(notebooks.count) notebooks")"
+            let kind = boards == 0 ? "pages" : boards == pages.count ? "boards" : "pages and boards"
+            return "Read \(pages.count) \(kind) in \(notebooks.count == 1 ? read.name : "\(notebooks.count) notebooks")"
         }
         if done.contains(where: { $0.kind == .search }) { return "Searched your notes" }
         if done.count == 1 { return first.did }

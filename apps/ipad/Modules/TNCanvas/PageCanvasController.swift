@@ -3680,8 +3680,7 @@ package final class PageCanvasController: UIViewController, UIScrollViewDelegate
         case .idle, .opening, .editing:
             return nil
         case .strokes(let frame):
-            // A board has no Ask: it is a page the assistant is shown.
-            let ask = !geometry.isBoard && !frame.regionOnPage.isEmpty
+            let ask = !frame.regionOnPage.isEmpty
             guard !frame.isEmpty else { return SelectionBar.Offer(subject: .nothing, ask: ask, paste: paste) }
             let alone = selectedAlone, isPhoto = alone?.payload.kind == .image
             return SelectionBar.Offer(

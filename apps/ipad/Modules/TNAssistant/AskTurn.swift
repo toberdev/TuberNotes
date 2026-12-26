@@ -25,15 +25,22 @@ package struct AskSource: Sendable, Equatable, Hashable, Codable, Identifiable {
     /// The part of the page, `[x, y, width, height]` in page points, or nil
     /// for the whole of it.
     package let box: [Double]?
+    /// True for a whiteboard's, and absent for a notebook's, as in the chats
+    /// kept before a whiteboard could be asked about.
+    private let board: Bool?
 
     package var id: Int { number }
-    package var title: String { "\(name), p. \(pageNumber)" }
+    package var isBoard: Bool { board == true }
+    /// "p. 3", "board 2".
+    package var shortPlace: String { "\(isBoard ? "board" : "p.") \(pageNumber)" }
+    package var title: String { "\(name), \(shortPlace)" }
     package var region: PageRect? {
         guard let box, box.count == 4 else { return nil }
         return PageRect(x: box[0], y: box[1], width: box[2], height: box[3])
     }
 
-    package init(number: Int, notebook: NotebookID, name: String, page: PageID, pageNumber: Int, region: PageRect? = nil) {
+    package init(number: Int, notebook: NotebookID, name: String, page: PageID, pageNumber: Int, region: PageRect? = nil, isBoard: Bool = false) {
+        board = isBoard ? true : nil
         self.number = number
         self.notebook = notebook
         self.name = name

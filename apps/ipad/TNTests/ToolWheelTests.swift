@@ -144,6 +144,9 @@ struct ToolWheelTests {
         board.select(.ink(.fountain))
         squeeze(board, canvas, picking: .place(0))
         #expect(board.tool.isPen, "a whiteboard has no typing")
+        board.onAskPicked = { asked += 1 }
+        squeeze(board, canvas, picking: .place(1), setup: setup)
+        #expect(asked == 2, "but it has Ask")
         withExtendedLifetime(open) {}
     }
 

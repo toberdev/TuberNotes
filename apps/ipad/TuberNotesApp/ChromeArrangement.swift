@@ -217,8 +217,8 @@ extension ChromePlacement {
 extension ChromeItem {
     var worksOnBoards: Bool {
         switch self {
-        case .ask, .addPage, .text: false
-        case .home, .pages, .insert, .undo, .redo, .more, .pen, .bucket, .highlighter, .tape, .eraser, .laser, .lasso, .ruler, .zoomWindow, .widths, .colours: true
+        case .addPage, .text: false
+        case .home, .pages, .ask, .insert, .undo, .redo, .more, .pen, .bucket, .highlighter, .tape, .eraser, .laser, .lasso, .ruler, .zoomWindow, .widths, .colours: true
         }
     }
 

@@ -61,8 +61,7 @@ struct AskStage<Page: View>: View {
     /// How far the docked keyboard reaches up the editor.
     @State private var keyboard: CGFloat = 0
 
-    /// A whiteboard has no page to ask about.
-    private var ask: AskTab? { editor.isWhiteboard ? nil : workspace.tabs.first { $0.id == editor.notebookID }?.ask }
+    private var ask: AskTab? { workspace.tabs.first { $0.id == editor.notebookID }?.ask }
 
     var body: some View {
         GeometryReader { proxy in

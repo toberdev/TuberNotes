@@ -152,6 +152,7 @@ struct ChromeArrangementTests {
                 #expect(shown.items(in: place) == own.items(in: place).filter(reads.contains))
             }
             #expect(own.over(false) == own)
+            #expect(own.over(true).place(of: .ask) == .trailing, "a board can be asked about too")
             #expect(Set(ChromePlace.allCases.flatMap(own.over(true, isReading: true).items)).isSubset(of: reads))
         }
     }

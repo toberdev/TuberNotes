@@ -17,6 +17,9 @@ package enum AssistantPrompt {
         to show you or tell you what is on it. When a page is attached, it is a picture of that page as they see it: \
         handwriting, typed text and images. When they selected part of a page, the picture is that part with a little \
         of the page around it, and the question is about what they selected. Start from what they attached. \
+        A whiteboard has boards where a notebook has pages, and a board has no edges, so its picture is all that is on it. \
+        On a big board that picture is too small to read, so what is on their screen comes with it, larger: "this" and "here" mean \
+        that part first. Look closer at any part you can't read. A board's number goes wherever a tool asks for a page's. \
         When the answer is somewhere else in their notes, or a passage in a textbook would show it better, \
         look for it before answering, and point to it. Use narrow searches and read only the pages you need. \
         A page's text comes from recognizing handwriting, so it can be wrong; when the exact marks matter, look at the page. \

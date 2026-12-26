@@ -498,7 +498,8 @@ struct ShapeTests {
         notebook.beginTextEditing(on: open.board, layer: id)
         #expect(notebook.state(of: open.board)?.content?.textEditing == nil)
         try notebook.requirePlace(for: [Self.box(0, 0, text: "words")], on: open.board)
-        #expect(throws: (any Error).self) { try notebook.requirePlace(for: [Fixture.noteLayer()], on: open.board) }
+        try notebook.requirePlace(for: [Fixture.noteLayer()], on: open.board)
+        #expect(throws: (any Error).self, "past the board's edge") { try notebook.requirePlace(for: [Self.box(70_000, 0)], on: open.board) }
         #expect(notebook.moveRectLayer(on: open.board, layer: line, to: PagePoint(x: 10, y: 10)) == .accepted)
         #expect(await notebook.close() == .clean)
         let again = try await open.reopened()

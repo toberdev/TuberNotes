@@ -126,7 +126,7 @@ struct MenuBarTests {
         let board = Moment(isWhiteboard: true, tabs: 2, pages: 3, page: 1, isLocked: true, insert: Set(Self.boardRows.joined()), panes: [.pages], hasItems: true, hasLastTool: true)
         let missing = Set(MenuBar.actions).subtracting(home).subtracting(more).subtracting(live(board))
         #expect(missing == Set([
-            .export(.somePages), .sidebar(.bookmarks), .sidebar(.outline), .sidebar(.recordings), .ask, .pageNumber,
+            .export(.somePages), .sidebar(.bookmarks), .sidebar(.outline), .sidebar(.recordings), .pageNumber,
             .insert(.scan), .insert(.pdf), .insert(.date), .goToPage, .bookmark, .sideTabs, .copyPage, .pastePage,
             .changeTemplate, .saveTemplate, .trashPage, .text, .answers, .calendars, .duplicate, .makeCard, .layers,
         ] + talk + DateStamp.allCases.map(MenuAction.writeDate) + PageRotation.allCases.map(MenuAction.rotate)))

@@ -120,11 +120,9 @@ extension Notebook {
             }
     }
 
-    /// A board takes everything a page has but the assistant's notes, which
-    /// are about a page the assistant was shown.
+    /// A board takes everything a page has, as far as its edges.
     func requirePlace(for layers: [Layer], on page: PageID) throws(FormatFault) {
         guard index.record(of: page)?.geometry.isBoard == true else { return }
-        guard !layers.contains(where: \.isNote) else { throw .invalidWrite("board \(page) takes no notes") }
         guard canHold([], layers, on: page) else { throw .invalidWrite("that is past the edge of the board") }
     }
 }

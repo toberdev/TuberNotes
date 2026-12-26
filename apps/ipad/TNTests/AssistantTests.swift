@@ -1342,6 +1342,31 @@ struct NotePlacementTests {
         #expect(placed.note.isValid)
     }
 
+    @Test("On a board a label goes to the first side of its anchor that is clear, left of the middle and above it too, and nothing keeps it in")
+    func aBoardHasNoEdges() throws {
+        let board = NoteFrame(page: pageID, pageNumber: 2, pageSize: nil, origin: PagePoint(x: -1_000, y: -500), scale: 1, pixels: (1_000, 600))
+        let ink = PageRect(x: -900, y: -400, width: 100, height: 30)
+        func rect(beside content: [PageRect], labels: [PageRect] = []) throws -> PageRect {
+            let placed = NotePlacement.place([note([100, 100, 200, 130])], frames: [board], ground: [pageID: NoteGround(content: [ink] + content, labels: labels)])[0]
+            guard case .success(let made) = placed else { throw Refused() }
+            #expect(made.note.anchor == ink)
+            return made.note.rect
+        }
+        let right = PageRect(x: -795, y: -420, width: 400, height: 60), below = PageRect(x: -900, y: -368, width: 60, height: 60)
+        let left = PageRect(x: -1_300, y: -420, width: 395, height: 60), above = PageRect(x: -900, y: -460, width: 60, height: 57)
+        #expect(try rect(beside: []).x == -800 + NotePlacement.gap)
+        #expect(try rect(beside: [right]).y > -370 && rect(beside: [right]).x == -900)
+        #expect(try rect(beside: [right, below]).x < -900)
+        #expect(try rect(beside: [right, below, left]).y < -400)
+        let crowded = try rect(beside: [right, below, left, above])
+        #expect(crowded.x == -800 + NotePlacement.gap, "with no side clear it goes to the right")
+        #expect(board.place == "board 2")
+        let bare = NotePlacement.place([note([600, 400, 700, 450])], frames: [board], ground: [pageID: NoteGround(content: [ink], labels: [])])[0]
+        #expect(bare == .failure(NotePlacement.Refusal(reason: "the box covers no writing on board 2")))
+    }
+
+    private struct Refused: Error {}
+
     @Test("A box that does not hold is refused, in words that say why, and nothing is clamped")
     func refusals() {
         #expect(refusal(note([-5, 250, 750, 325]))?.contains("outside picture 1") == true)

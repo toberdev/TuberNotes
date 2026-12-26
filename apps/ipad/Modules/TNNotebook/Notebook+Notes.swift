@@ -16,6 +16,7 @@ extension Notebook {
         guard case .ready(var content) = states[page] else { throw .invalidWrite("page \(page) is not ready") }
         guard content.textEditing == nil else { throw .invalidWrite("page \(page) has a text box open") }
         guard !layers.isEmpty else { return }
+        try requirePlace(for: layers, on: page)
         for layer in layers {
             do { _ = try layer.validated() } catch { throw .invalidWrite("layer invalid: \(error)") }
             content.addLayer(layer)

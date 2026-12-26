@@ -8,12 +8,13 @@ import TNModel
 package struct NoteFrame: Sendable, Equatable {
     package let page: PageID
     package let pageNumber: Int
-    package let pageSize: (width: Double, height: Double)
+    /// Nil for a board, which has no edges to keep a label in from.
+    package let pageSize: (width: Double, height: Double)?
     package let origin: PagePoint
     package let scale: Double
     package let pixels: (width: Int, height: Int)
 
-    package init(page: PageID, pageNumber: Int, pageSize: (width: Double, height: Double), origin: PagePoint, scale: Double, pixels: (width: Int, height: Int)) {
+    package init(page: PageID, pageNumber: Int, pageSize: (width: Double, height: Double)?, origin: PagePoint, scale: Double, pixels: (width: Int, height: Int)) {
         TNPrecondition.require(scale.isFinite && scale > 0, "a picture has pixels per point: \(scale)")
         self.page = page
         self.pageNumber = pageNumber
@@ -24,8 +25,26 @@ package struct NoteFrame: Sendable, Equatable {
     }
 
     package static func == (a: NoteFrame, b: NoteFrame) -> Bool {
-        a.page == b.page && a.pageNumber == b.pageNumber && a.pageSize == b.pageSize
+        a.page == b.page && a.pageNumber == b.pageNumber && a.pageSize?.width == b.pageSize?.width && a.pageSize?.height == b.pageSize?.height
             && a.origin == b.origin && a.scale == b.scale && a.pixels == b.pixels
+    }
+
+    package var isBoard: Bool { pageSize == nil }
+    /// "page 3", "board 2".
+    package var place: String { "\(isBoard ? "board" : "page") \(pageNumber)" }
+
+    /// The part of the page a box `[x0, y0, x1, y1]` in the picture's pixels is
+    /// around, or why it is around none. `number` is the picture's.
+    package func part(in box: [Double], ofPicture number: Int) -> Result<PageRect, NotePlacement.Refusal> {
+        guard box.count == 4, box.allSatisfy(\.isFinite) else {
+            return .failure(NotePlacement.Refusal(reason: "the box is not four numbers [x0, y0, x1, y1]"))
+        }
+        let (x0, y0, x1, y1) = (box[0], box[1], box[2], box[3])
+        guard x1 > x0, y1 > y0 else { return .failure(NotePlacement.Refusal(reason: "the box is empty: x1 must be past x0 and y1 past y0")) }
+        guard x0 >= 0, y0 >= 0, x1 <= Double(pixels.width), y1 <= Double(pixels.height) else {
+            return .failure(NotePlacement.Refusal(reason: "the box lies outside picture \(number), which is \(pixels.width) by \(pixels.height) pixels"))
+        }
+        return .success(page(of: (x0, y0, x1, y1)))
     }
 
     /// A rect in the picture's pixels, on the page.
@@ -94,20 +113,22 @@ package enum NotePlacement {
             return .failure(Refusal(reason: "there is no picture \(request.image); this chat has \(frames.count)"))
         }
         let frame = frames[request.image - 1]
-        guard request.box.count == 4, request.box.allSatisfy(\.isFinite) else {
-            return .failure(Refusal(reason: "the box is not four numbers [x0, y0, x1, y1]"))
+        let anchor: PageRect
+        switch frame.part(in: request.box, ofPicture: request.image) {
+        case .success(let part): anchor = part
+        case .failure(let refusal): return .failure(refusal)
         }
-        let (x0, y0, x1, y1) = (request.box[0], request.box[1], request.box[2], request.box[3])
-        guard x1 > x0, y1 > y0 else { return .failure(Refusal(reason: "the box is empty: x1 must be past x0 and y1 past y0")) }
-        guard x0 >= 0, y0 >= 0, x1 <= Double(frame.pixels.width), y1 <= Double(frame.pixels.height) else {
-            return .failure(Refusal(reason: "the box lies outside picture \(request.image), which is \(frame.pixels.width) by \(frame.pixels.height) pixels"))
-        }
-        let anchor = frame.page(of: (x0, y0, x1, y1))
         guard let held = ground[frame.page], held.content.contains(where: { $0.intersects(anchor) }) else {
-            return .failure(Refusal(reason: "the box covers no writing on page \(frame.pageNumber)"))
+            return .failure(Refusal(reason: "the box covers no writing on \(frame.place)"))
         }
-        guard let rect = label(for: text, beside: anchor, on: frame.pageSize, avoiding: labels[frame.page] ?? []) else {
-            return .failure(Refusal(reason: "there is no room for the note on page \(frame.pageNumber)"))
+        let taken = labels[frame.page] ?? []
+        let rect = if let size = frame.pageSize {
+            label(for: text, beside: anchor, on: size, avoiding: taken)
+        } else {
+            label(for: text, beside: anchor, amid: held.content, avoiding: taken)
+        }
+        guard let rect else {
+            return .failure(Refusal(reason: "there is no room for the note on \(frame.place)"))
         }
         return .success(Placed(page: frame.page, pageNumber: frame.pageNumber, note: NoteLayer(rect: rect, anchor: anchor, text: text)))
     }
@@ -132,6 +153,24 @@ package enum NotePlacement {
             rect = PageRect(x: rect.x, y: covered.y + covered.height + gap / 2, width: rect.width, height: rect.height)
         }
         guard rect.y + rect.height <= page.height - margin else { return nil }
+        return rect
+    }
+
+    /// The label's rect on a board, which has no edge to keep in from and may
+    /// have something on every side of the anchor: to its right, below it, to
+    /// its left or above it, the first of them that is clear; and with none
+    /// clear, to its right and down past any label.
+    static func label(for text: String, beside anchor: PageRect, amid content: [PageRect], avoiding taken: [PageRect]) -> PageRect? {
+        let size = measure(text, width: NoteLayer.maximumWidth), middle = anchor.y + (anchor.height - size.height) / 2
+        let sides = [
+            (anchor.x + anchor.width + gap, middle), (anchor.x, anchor.y + anchor.height + gap / 2),
+            (anchor.x - gap - size.width, middle), (anchor.x, anchor.y - gap / 2 - size.height),
+        ].map { PageRect(x: $0.0, y: $0.1, width: size.width, height: size.height) }
+        if let clear = sides.first(where: { side in !(content + taken).contains { $0.intersects(side) } }) { return clear }
+        var rect = sides[0]
+        while let covered = taken.first(where: { $0.intersects(rect) }) {
+            rect = PageRect(x: rect.x, y: covered.y + covered.height + gap / 2, width: rect.width, height: rect.height)
+        }
         return rect
     }
 

@@ -89,8 +89,8 @@ struct LibrarySearchTests {
         // The recognizer reads "stroke" off any ink.
         try await search.find("stroke")
         #expect(search.results.map(\.place.name) == ["Map"] && search.results[0].place.isBoard)
-        // The assistant's search leaves boards out; this one is the person's.
-        #expect(await bench.reader.notebooks().map(\.name).sorted() == ["New", "Old"])
+        // The assistant looks in the same ones.
+        #expect(await bench.reader.notebooks().map(\.name).sorted() == ["Map", "New", "Old"])
         search.look(for: "")
         #expect(search.rows.isEmpty && search.query == nil)
     }

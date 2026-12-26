@@ -108,7 +108,8 @@ enum MenuAction: Hashable {
         case .share, .export(.thisPage), .export(.allPages), .printPage, .rename, .lock, .appearance, .readOnly: moment.isInNotebook && !moment.isArranging
         case .export(.somePages): moment.hasPages && moment.pages > 1 && !moment.isArranging
         case .export(.selection): false
-        case .ask, .pageNumber: moment.hasPages && !moment.isArranging
+        case .ask: moment.isInNotebook && !moment.isArranging
+        case .pageNumber: moment.hasPages && !moment.isArranging
         case .sidebar(let pane): moment.isInNotebook && !moment.isArranging && moment.panes.contains(pane)
         case .insert(.record): moment.isOnPage && !moment.insert.isDisjoint(with: [.record, .stopRecording])
         case .insert(let row): moment.isOnPage && moment.insert.contains(row)
