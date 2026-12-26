@@ -283,6 +283,44 @@ struct WindowTests {
 
     // MARK: From window to window
 
+    @Test("The only notebook goes back into its cover before it is closed, stays when it is asked for again on the way, and opens again while it is saved")
+    func closesFromTheScreen() async throws {
+        try await withWindows { window, _, folder in
+            let app = window.app, one = try await notebook("One", in: app, folder), two = try await notebook("Two", in: app, folder)
+            let editor = try await open(one, in: window)
+            await write(in: editor)
+            // What the stage says of what is on screen, said by hand.
+            window.staged = one.id
+            var closing = Task { await window.close(tabID: one.id) }
+            try await waitUntil { window.activeTabID == nil }
+            try? await Task.sleep(for: .milliseconds(200))
+            #expect(window.tabs.map(\.id) == [one.id] && window.tabsAtHome.isEmpty && !window.isClosing(one.id), "it has its canvas until it is there")
+            #expect(await window.open(path: one.path, name: one.name) === editor)
+            await closing.value
+            #expect(window.activeTabID == one.id && window.tabsAtHome.map(\.id) == [one.id] && strokes(in: editor) == 1)
+
+            closing = Task { await window.close(tabID: one.id) }
+            try await waitUntil { window.activeTabID == nil }
+            window.staged = nil
+            try await waitUntil { window.tabs.isEmpty || window.isClosing(one.id) }
+            let again = try #require(await window.open(path: one.path, name: one.name))
+            await closing.value
+            try await ready(again)
+            #expect(again !== editor && window.activeTabID == one.id && window.tabs.map(\.id) == [one.id] && strokes(in: again) == 1)
+
+            // With another open, that one takes its place, and Home is not seen.
+            _ = try await open(two, in: window)
+            window.staged = two.id
+            closing = Task { await window.close(tabID: two.id) }
+            try await waitUntil { window.activeTabID != two.id }
+            #expect(window.activeTabID == one.id && window.tabs.count == 2)
+            window.staged = one.id
+            await closing.value
+            #expect(window.tabs.map(\.id) == [one.id] && window.activeTabID == one.id)
+            window.staged = nil
+        }
+    }
+
     @Test("A tab goes over with what isn't saved, its undo and its place, back and forth, and is what is saved in the end")
     func moves() async throws {
         try await withWindows { left, right, folder in

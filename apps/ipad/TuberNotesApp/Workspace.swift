@@ -110,6 +110,10 @@ final class Workspace: Identifiable {
     /// The notebook on screen, as the stage has it: it comes after the one asked
     /// for, once its page is drawn.
     @ObservationIgnored var staged: NotebookID?
+    /// The notebook being closed, while it goes back into its cover.
+    private var goingHome: NotebookID?
+    /// The open notebooks as Home lists them: not one that is on its way out.
+    var tabsAtHome: [Tab] { tabs.filter { $0.id != goingHome } }
 
     /// Something the menu bar or a key asks of the view that has it: `serial`
     /// makes the same ask twice two.
@@ -1296,6 +1300,8 @@ final class Workspace: Identifiable {
         let asked = try? await library.readLock(at: path)
         if let asked, await !lockDesk.letIn(to: asked, named: name, in: self) { return nil }
         defer { if let asked { library.locks.gaveUp(asked) } }
+        // One being saved for the last time is opened again after that.
+        for _ in 0..<500 where tabs.contains(where: { $0.path == path && $0.seat.isClosing }) { try? await Task.sleep(for: .milliseconds(20)) }
         if let existing = tabs.first(where: { $0.path == path }) {
             activeTabID = existing.id
             return existing.editor
@@ -1390,16 +1396,22 @@ final class Workspace: Identifiable {
         // One on its way into the notebook is made before it goes.
         await tasks.settleTicks()
         guard let tab = tabs.first(where: { $0.id == tabID }) else { return }
+        // What takes its place is on screen before this one's canvas goes. With
+        // another open that is the other: Home would be seen between them, and
+        // the next rise out of its cover there. With none it is Home, once the
+        // notebook is back in its cover, which it can't go to without a canvas.
+        let isOnScreen = activeTabID == tabID && staged == tabID, next = isOnScreen ? neighbor(of: tabID) : nil
+        defer { if goingHome == tabID { goingHome = nil } }
+        if isOnScreen {
+            if next == nil { goingHome = tabID }
+            activeTabID = next
+            for _ in 0..<(next == nil ? 75 : 25) where staged != next && activeTabID == next { try? await Task.sleep(for: .milliseconds(20)) }
+            // Asked for again on its way, it stays, here or in another window.
+            guard activeTabID != tabID, tabs.contains(where: { $0.id == tabID }) else { return }
+        }
         // It goes to no other window from here on.
         tab.seat.isClosing = true
         defer { tab.seat.isClosing = false }
-        // The next one is on screen before this one's canvas goes: Home would
-        // be seen between them, and the next rise out of its cover there.
-        let next = activeTabID == tabID && staged == tabID ? neighbor(of: tabID) : nil
-        if let next {
-            activeTabID = next
-            for _ in 0..<25 where staged != next && activeTabID == next { try? await Task.sleep(for: .milliseconds(20)) }
-        }
         switch await tab.editor.close() {
         case .clean:
             // Its place now: it may have been moved while it was saved.
@@ -1409,7 +1421,7 @@ final class Workspace: Identifiable {
         case .dirty:
             // The tab stays open, because closing it would be the one way to
             // lose the pages that did not land.
-            if let next, activeTabID == next { activeTabID = tabID }
+            if isOnScreen, activeTabID == next { activeTabID = tabID }
             offerToDiscard(tab)
         }
     }

@@ -336,9 +336,9 @@ private struct TabBar: View {
         ScrollView(.horizontal) {
             HStack(spacing: Macaron.columnGap) {
                 libraryChip
-                if !workspace.tabs.isEmpty {
+                if !workspace.tabsAtHome.isEmpty {
                     MacaronTrack {
-                        ForEach(workspace.tabs) { tab in
+                        ForEach(workspace.tabsAtHome) { tab in
                             GlassFileTab(
                                 title: tab.name, isChosen: tab.id == workspace.activeTabID,
                                 onClose: { Task { await workspace.close(tabID: tab.id) } }

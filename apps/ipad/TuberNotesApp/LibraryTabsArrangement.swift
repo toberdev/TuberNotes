@@ -33,7 +33,7 @@ extension LibraryView {
                             .transition(.arrive(from: .bottom, reduced: reduceMotion))
                     }
                 }
-                .animation(MacaronCurve.motion(MacaronCurve.arrive, reduced: reduceMotion), value: workspace.tabs.isEmpty)
+                .animation(MacaronCurve.motion(MacaronCurve.arrive, reduced: reduceMotion), value: workspace.tabsAtHome.isEmpty)
             }
         }
     }
@@ -138,7 +138,7 @@ struct LibraryOpenDock: View {
     static func isUp(in workspace: Workspace) -> Bool {
         let browser = workspace.browser
         return LibraryView.presentation(of: browser) == .tabs && ![.review, .trash].contains(browser.section)
-            && !browser.isSelecting && !workspace.tabs.isEmpty
+            && !browser.isSelecting && !workspace.tabsAtHome.isEmpty
     }
 
     var body: some View {
@@ -149,7 +149,7 @@ struct LibraryOpenDock: View {
                 .padding(.horizontal, Spacing.s)
             ScrollView(.horizontal) {
                 HStack(spacing: Spacing.xxs) {
-                    ForEach(workspace.tabs) { tab in
+                    ForEach(workspace.tabsAtHome) { tab in
                         chip(tab)
                             .transition(.appear(reduced: reduceMotion))
                     }
@@ -165,7 +165,7 @@ struct LibraryOpenDock: View {
         .clipShape(Capsule())
         .libraryGlassCapsule()
         .tabRow()
-        .animation(MacaronCurve.motion(MacaronCurve.arrive, reduced: reduceMotion), value: workspace.tabs.map(\.id))
+        .animation(MacaronCurve.motion(MacaronCurve.arrive, reduced: reduceMotion), value: workspace.tabsAtHome.map(\.id))
         .padding(.horizontal, Macaron.inset)
         .frame(maxWidth: .infinity)
     }

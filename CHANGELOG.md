@@ -938,6 +938,8 @@ becomes the first release when one is cut.
 - Tapping Duplicate, Move to Trash or Restore twice on Home does it once.
 - Emptying the trash works for a big import too. It took minutes with nothing to
   show for it, and closing the app meanwhile left everything in the trash.
+- Closing the only open notebook or whiteboard sends it back into its cover, as
+  the Home button does. It vanished at once.
 - Review keeps your cards when Home is laid out another way or the iPad is
   turned. It could say “No cards” with some due.
 - Updating a notebook that changed on another iPad leaves you where you went
