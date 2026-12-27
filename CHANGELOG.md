@@ -921,6 +921,8 @@ becomes the first release when one is cut.
 - Pages that aren't changing no longer ask the system for frames all the time, nor
   does the other screen while you present. With several of them up on a busy iPad,
   that could quit the app.
+- Holding a color opens its menu on a busy iPad too. It could take the color
+  instead.
 - The tool wheel opens every time you squeeze or double-tap for it, also while
   the last one is still up. Before, a second squeeze showed nothing, and what
   was there took the Pencil's taps.

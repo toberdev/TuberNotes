@@ -227,7 +227,11 @@ struct ColorLift: UIGestureRecognizerRepresentable {
         private var ghost: ColorGhost?
         private var held: (site: ColorMenu.Site, index: Int, color: ToolColor)?
         private var start = CGPoint.zero
-        private var began = ContinuousClock.now
+        /// The finger, and when it came down. By its own times and not by when
+        /// the app gets to them: a busy one hears late of a hold, and right
+        /// after of its end.
+        private weak var touch: UITouch?
+        private var down: TimeInterval = 0
         private var hasMoved = false
         private var finger = CGPoint.zero
         private var link: CADisplayLink?
@@ -237,7 +241,7 @@ struct ColorLift: UIGestureRecognizerRepresentable {
         /// How far it goes before it is being carried.
         private static let slop: CGFloat = 6
         /// Let go sooner than this, a press that did not move was a slow tap.
-        private static let tap: Duration = .milliseconds(250)
+        private static let tap: TimeInterval = 0.45
 
         private func found(at point: CGPoint) -> (site: ColorMenu.Site, index: Int, color: ToolColor)? {
             guard let lift else { return nil }
@@ -245,7 +249,9 @@ struct ColorLift: UIGestureRecognizerRepresentable {
         }
 
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            lift?.menu.carried == nil && found(at: touch.location(in: nil)) != nil
+            guard lift?.menu.carried == nil, found(at: touch.location(in: nil)) != nil else { return false }
+            (self.touch, down) = (touch, touch.timestamp)
+            return true
         }
 
         /// A button under it has the touch from the start, and would keep it. What
@@ -260,7 +266,7 @@ struct ColorLift: UIGestureRecognizerRepresentable {
             guard let lift, let window = press.view?.window, let found = found(at: point),
                   let center = lift.menu.floor.grounds[found.site]?.center(of: found.index)
             else { return }
-            (held, start, finger, began, hasMoved) = (found, point, point, .now, false)
+            (held, start, finger, hasMoved) = (found, point, point, false)
             lift.menu.isPressing = true
             let ghost = ColorGhost(color: lift.use.shows(found.color, with: lift.editor), theme: lift.theme, reducesMotion: lift.reducesMotion)
             ghost.center = center
@@ -313,7 +319,7 @@ struct ColorLift: UIGestureRecognizerRepresentable {
             guard let lift, let ghost, let held else { return }
             stop()
             guard hasMoved else {
-                let wasTap = ContinuousClock.now - began < Self.tap
+                let wasTap = (touch?.timestamp ?? ProcessInfo.processInfo.systemUptime) - down < Self.tap
                 lift.menu.landed()
                 ghost.goDown(reduced: lift.reducesMotion)
                 clear()
