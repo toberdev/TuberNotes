@@ -58,10 +58,17 @@ final class ColorMenuUITests: XCTestCase {
 
     private func middle(of frame: CGRect) -> XCUICoordinate { app.place(CGPoint(x: frame.midX, y: frame.midY)) }
 
-    private func tapOnBar(_ name: String) {
-        guard let color = onBar(name) else { return XCTFail("\(name) is not on the toolbar") }
-        middle(of: color.frame).tap()
+    /// Its place on the toolbar, which can still be coming with the notebook.
+    private func placeOnBar(_ name: String, line: UInt = #line) -> XCUICoordinate {
+        var frame = CGRect.zero
+        waitFor("\(name) is not on the toolbar", line: line) {
+            frame = onBar(name)?.frame ?? .zero
+            return !frame.isEmpty
+        }
+        return middle(of: frame)
     }
+
+    private func tapOnBar(_ name: String, line: UInt = #line) { placeOnBar(name, line: line).tap() }
 
     /// The notice's own Undo, which is below the notebook's in the top bar. It
     /// comes a moment after its words, and is up for six seconds: it is tapped
@@ -148,8 +155,8 @@ final class ColorMenuUITests: XCTestCase {
         waitFor("a tap takes a color again") { !isMenuUp && onBar("Purple")?.isSelected == true }
     }
 
-    func testChoosingBeginsFromAColorOnTheToolbar() throws {
-        middle(of: try XCTUnwrap(onBar("Red")).frame).press(forDuration: 0.8)
+    func testChoosingBeginsFromAColorOnTheToolbar() {
+        placeOnBar("Red").press(forDuration: 0.8)
         let choose = app.menuItems["Choose colors"].firstMatch
         XCTAssertTrue(choose.waitForExistence(timeout: 30))
         choose.tap()
