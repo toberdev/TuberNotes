@@ -39,10 +39,17 @@ final class HomeUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", text, [XCUIElement.ElementType.staticText.rawValue, XCUIElement.ElementType.button.rawValue])).firstMatch
     }
 
+    /// It can be touched where it is. What is still flying in can be off the
+    /// screen, and XCTest fails a test that asks whether such a thing can be.
+    private func isInReach(_ thing: XCUIElement) -> Bool {
+        guard let frame = (try? thing.snapshot())?.frame, !frame.isEmpty else { return false }
+        return app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) && thing.isHittable
+    }
+
     /// Lifts `thing`, takes it over `place`, stays there and lets go.
     private func drag(_ thing: XCUIElement, over place: XCUIElement, for seconds: TimeInterval = 0.4) {
         // Home may still be arriving.
-        waitFor("both can be touched") { thing.isHittable && place.isHittable }
+        waitFor("both can be touched") { isInReach(thing) && isInReach(place) }
         thing.press(forDuration: 0.6, thenDragTo: place, withVelocity: 300, thenHoldForDuration: seconds)
     }
 
@@ -62,20 +69,20 @@ final class HomeUITests: XCTestCase {
             "open:Biology,90,back,90,open:Biology,60,back,40,open:Biology,900,open:Lectures,100,back,60,back,700,go:Physics,80,go:Chemistry,60,go:Biology/Quizzes,50,documents"
         )
         see("The tour is over", 300)
-        waitFor("Documents is in front with nothing over it") { self.name("Biology").isHittable && self.name("Chemistry").isHittable }
+        waitFor("Documents is in front with nothing over it") { self.isInReach(self.name("Biology")) && self.isInReach(self.name("Chemistry")) }
         attach("Documents again")
 
         // The second tap opens nothing that came up under the finger, and
         // unloads nothing.
         name("Biology").doubleTap()
-        waitFor("the folder is open, with what is in it") { self.name("Lectures").isHittable && self.name("Biology 1").exists && !self.name("Chemistry").exists }
+        waitFor("the folder is open, with what is in it") { self.isInReach(self.name("Lectures")) && self.name("Biology 1").exists && !self.name("Chemistry").exists }
         attach("Biology")
         name("Lectures").doubleTap()
         waitFor("and one in it") { self.name("Lectures 1").exists && !self.name("Quizzes").exists }
         back(to: "Biology").tap()
-        waitFor("Back is Biology") { self.name("Quizzes").isHittable && !self.name("Lectures 1").exists }
+        waitFor("Back is Biology") { self.isInReach(self.name("Quizzes")) && !self.name("Lectures 1").exists }
         back(to: "Documents").tap()
-        waitFor("and Documents") { self.name("Chemistry").isHittable && !self.name("Quizzes").exists }
+        waitFor("and Documents") { self.isInReach(self.name("Chemistry")) && !self.name("Quizzes").exists }
     }
 
     /// The bar's first button by that name: the collections beside it have one
@@ -91,7 +98,7 @@ final class HomeUITests: XCTestCase {
         see("Reading", 90)
         // The one saved last comes first, and which that is depends on how the
         // launch went, so its name may be under the edge.
-        if !name("Reading").isHittable { app.swipeUp(velocity: .slow) }
+        if !isInReach(name("Reading")) { app.swipeUp(velocity: .slow) }
         drag(name("Reading"), over: app.cells.containing(.staticText, identifier: "Red").firstMatch)
         see("Moved to Red")
         attach("Moved")
@@ -119,15 +126,15 @@ final class HomeUITests: XCTestCase {
     func testADragHeldAtTheFootScrollsAndCalledOffLeavesNothing() {
         launch("-TNSeed", "-TNLibraryView", "tabs", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
         see("Reading", 90)
-        waitFor("Home has arrived") { self.name("Reading").isHittable }
+        waitFor("Home has arrived") { self.isInReach(self.name("Reading")) }
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         let last = app.buttons["Actions for Homework"].firstMatch
-        XCTAssertFalse(last.exists && last.isHittable, "it starts below the foot")
+        XCTAssertFalse(isInReach(last), "it starts below the foot")
         // Over no folder, which are all at the top: it is let go of where it was.
         let foot = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.93))
         name("Reading").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: XCUIApplication.pickUp, thenDragTo: foot, withVelocity: 500, thenHoldForDuration: 6)
-        waitFor("the listing went on to its end") { last.exists && last.isHittable }
+        waitFor("the listing went on to its end") { isInReach(last) }
         attach("At the end")
         XCTAssertFalse(app.buttons["Undo"].exists, "nothing was moved")
     }

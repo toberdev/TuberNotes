@@ -147,6 +147,9 @@ struct ReviewAppTests {
         let dark = Theme.presets.first { $0.theme.invertsMix }?.theme
         let night = try #require(dark)
         try await withCards(2) { workspace, id, _ in
+            // Where Review is. One that goes late anywhere else ends the
+            // sitting the next has begun.
+            workspace.browser.section = .review
             for (n, size) in Self.sizes.enumerated() {
                 let screen = try LaidOutScreen(ReviewView(desk: workspace.cards), in: workspace, size: size, typeSize: typeSize, theme: n.isMultiple(of: 2) ? .slate : night)
                 workspace.cards.sit(with: id)
@@ -204,6 +207,7 @@ struct ReviewAppTests {
                 desk.answer(.good)
             }
             await desk.settled()
+            workspace.browser.section = .review
             for size in Self.sizes {
                 let screen = try LaidOutScreen(ReviewView(desk: desk), in: workspace, size: size)
                 desk.sit(with: id)
