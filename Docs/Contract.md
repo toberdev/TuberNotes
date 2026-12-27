@@ -3756,8 +3756,12 @@ superseded is dropped. Paper and
 layers are never drawn per frame: the composite is drawn once into a
 texture, and each frame lays it down at the page's zoom and offset. The
 canvas draws the paper, the composite and the ink in one Metal frame, so
-a pan or a zoom moves them together, on a render thread of its own driven
-by a `CAMetalDisplayLink`. The kept ink is drawn into two layers, the
+a pan or a zoom moves them together, off the main thread, driven by a
+`CAMetalDisplayLink` of its own. All pages are drawn on one render thread,
+zoom windows on another and audiences on a third: links late on threads of
+their own at the same moment overrun a list QuartzCore keeps of them, and
+the app is quit. Only the page being read and the zoom window ask for frames
+while nothing changes. The kept ink is drawn into two layers, the
 highlights and the other pens, only when the ink or the viewport
 changes; a frame of writing draws those two and the stroke under the
 Pencil. A page with fills has a third for them, beneath both, which one
