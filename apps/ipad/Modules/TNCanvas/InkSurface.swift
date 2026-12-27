@@ -6,7 +6,7 @@ import TNModel
 import UIKit
 
 /// The view a page is drawn in: a `CAMetalLayer` the size of the page's
-/// viewport, drawn by `InkRenderer` on a render thread of its own. It takes
+/// viewport, drawn by `InkRenderer` on a render thread. It takes
 /// no touches; Pencil input reaches the engine through `InkInputRecognizer`
 /// on the page's scroll view, and fingers pan and zoom that scroll view.
 ///
@@ -19,9 +19,9 @@ final class InkSurfaceView: UIView {
     let renderer: InkRenderer
     /// Which view of the page this one is.
     let glass: InkGlass
-    private lazy var thread = InkRenderThread(renderer: renderer, glass: glass, rate: rate)
+    private lazy var frames = InkFrames(renderer: renderer, glass: glass, rate: rate)
     private let rate: CAFrameRateRange
-    /// The render thread starts with the first size the view is shown at:
+    /// Its frames start with the first size the view is shown at:
     /// a layer with no size has no drawable to give it.
     private enum Running { case notYet, running, stopped }
     private var running = Running.notYet
@@ -94,10 +94,10 @@ final class InkSurfaceView: UIView {
         for action in actions { action() }
     }
 
-    /// Ends the render thread. A retired page's surface draws nothing more,
+    /// Ends its frames. A retired page's surface draws nothing more,
     /// and nor does a zoom window's that has left the page.
     func stop() {
-        if running == .running { thread.stop() }
+        if running == .running { frames.stop() }
         switch glass.purpose {
         case .page: break
         case .closeUp: renderer.dropCloseUp(glass)
@@ -136,7 +136,7 @@ final class InkSurfaceView: UIView {
     private func start() {
         if running == .notYet, bounds.width > 0, bounds.height > 0 {
             running = .running
-            thread.start(layer: metalLayer) { [weak self] shownAt in
+            frames.start(layer: metalLayer) { [weak self] shownAt in
                 let wait = max(0, shownAt - CACurrentMediaTime())
                 DispatchQueue.main.asyncAfter(deadline: .now() + wait) { @MainActor in self?.firstFrameDrawn() }
             }
@@ -144,71 +144,96 @@ final class InkSurfaceView: UIView {
     }
 }
 
-/// A `CAMetalDisplayLink` on a thread of its own, so frames are drawn
-/// without waiting behind the main thread's touch handling, and touch
-/// handling without waiting behind frames. Of five ways an ink-latency
-/// spike, since removed, measured on an iPad, it was the steadiest, about
-/// 19 ms from sample to screen.
+/// Where frames are drawn: off the main thread, so they never wait behind its
+/// touch handling, nor touch handling behind them. Of five ways an ink-latency
+/// spike, since removed, measured on an iPad, a `CAMetalDisplayLink` off the
+/// main thread was the steadiest, about 19 ms from sample to screen.
 ///
-/// Links that wake late put their frame off, which QuartzCore notes without
-/// its lock, and it quits the app if enough of them do as the main thread
-/// goes through the ones put off: `dispatch_deferred_display_links` counts
-/// them, makes room for so many and one at most besides, and then writes down
-/// more (iOS 26.5). One link alone never can, so while nothing changes only
-/// the page the hand is on has one going (`InkGlass.Rest`). Several pages
-/// that change at once still go together, and can still meet it.
-final class InkRenderThread: NSObject, CAMetalDisplayLinkDelegate, @unchecked Sendable {
+/// All pages share one, all zoom windows one and all audiences one. A link
+/// that wakes late puts its frame off, which QuartzCore notes without its lock,
+/// and `dispatch_deferred_display_links` on the main thread counts those,
+/// makes room for so many and one at most besides, and then writes down as many
+/// as there are by then: one more quits the app (iOS 26.5). Links on threads
+/// of their own are all woken by the same refresh, so they are all late at the
+/// same moment. On one thread each comes after the last, and the fewer are
+/// going the better (`InkGlass.Rest`). A view waits for
+/// another of the same page (`InkRenderer.renderIfOwed`), so those are never on
+/// the same one.
+///
+/// It is never ended: it sleeps while no link is on it.
+final class InkRenderThread: @unchecked Sendable {
+    private static let pages = InkRenderThread("ink render")
+    private static let closeUps = InkRenderThread("ink render, zoom window")
+    private static let audiences = InkRenderThread("ink render, audience")
+
+    static func of(_ purpose: InkGlass.Purpose) -> InkRenderThread {
+        switch purpose {
+        case .page: pages
+        case .closeUp: closeUps
+        case .audience: audiences
+        }
+    }
+
+    /// Set before `init` returns, and never again.
+    private var runLoop: CFRunLoop!
+
+    private init(_ name: String) {
+        let isUp = DispatchSemaphore(value: 0)
+        let thread = Thread { [self] in
+            // A run loop with nothing to wait for comes straight back.
+            RunLoop.current.add(NSMachPort(), forMode: .default)
+            runLoop = CFRunLoopGetCurrent()
+            isUp.signal()
+            while true { autoreleasepool { _ = RunLoop.current.run(mode: .default, before: .distantFuture) } }
+        }
+        thread.name = name
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        isUp.wait()
+    }
+
+    /// Runs `work` on the thread, in the order asked for.
+    func perform(_ work: @escaping @Sendable () -> Void) {
+        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue, work)
+        CFRunLoopWakeUp(runLoop)
+    }
+}
+
+/// The frames of one view of a page: its display link, on the thread for views
+/// of its kind.
+final class InkFrames: NSObject, CAMetalDisplayLinkDelegate, @unchecked Sendable {
     private let renderer: InkRenderer
     private let glass: InkGlass
-    private var thread: Thread?
+    private let rate: CAFrameRateRange
+    private let thread: InkRenderThread
     private let state = NSLock()
     // Guarded by `state`.
-    private var runLoop: CFRunLoop?
     private var stopped = false
     /// Told once, with the media time the first frame is shown at.
     private var onFirstFrame: (@Sendable (CFTimeInterval) -> Void)?
-    /// Made and ended on the render thread.
+    /// Made and ended on the render thread, which has it until `stop`.
     private var link: CAMetalDisplayLink?
-
-    private let rate: CAFrameRateRange
 
     init(renderer: InkRenderer, glass: InkGlass, rate: CAFrameRateRange) {
         self.renderer = renderer
         self.glass = glass
         self.rate = rate
+        thread = .of(glass.purpose)
     }
 
     func start(layer: CAMetalLayer, onFirstFrame: @escaping @Sendable (CFTimeInterval) -> Void) {
-        TNPrecondition.require(thread == nil, "a render thread was started twice")
         state.withLock { self.onFirstFrame = onFirstFrame }
         renderer.onRest(of: glass) { [weak self] isResting in self?.rest(isResting) }
         let layerBox = UncheckedBox(layer)
-        let thread = Thread { [self] in
+        thread.perform { [self] in
+            guard !state.withLock({ stopped }) else { return }
             let link = CAMetalDisplayLink(metalLayer: layerBox.value)
             link.delegate = self
             link.preferredFrameLatency = 1
             link.preferredFrameRateRange = rate
+            state.withLock { self.link = link }
             link.add(to: .current, forMode: .default)
-            // A paused link is nothing to wait for, and a run loop with
-            // nothing to wait for comes straight back.
-            RunLoop.current.add(NSMachPort(), forMode: .default)
-            let alive = state.withLock { () -> Bool in
-                self.link = link
-                runLoop = CFRunLoopGetCurrent()
-                return !stopped
-            }
-            if alive {
-                while state.withLock({ !stopped }) {
-                    _ = RunLoop.current.run(mode: .default, before: .distantFuture)
-                }
-            }
-            state.withLock { self.link = nil }
-            link.invalidate()
         }
-        thread.name = "ink render"
-        thread.qualityOfService = .userInteractive
-        self.thread = thread
-        thread.start()
     }
 
     /// Pauses the link or lets it go on. The renderer says so under its lock,
@@ -217,17 +242,15 @@ final class InkRenderThread: NSObject, CAMetalDisplayLinkDelegate, @unchecked Se
         state.withLock { link }?.isPaused = isResting
     }
 
-    /// The thread leaves its run loop at its next turn and ends.
+    /// The link ends at the thread's next turn.
     func stop() {
-        let loop = state.withLock { () -> CFRunLoop? in
-            stopped = true
-            return runLoop
-        }
-        if let loop {
-            // From inside, so that it holds for a loop about to run as well. One
-            // whose link is paused has nothing else to bring it back.
-            CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { CFRunLoopStop(CFRunLoopGetCurrent()) }
-            CFRunLoopWakeUp(loop)
+        state.withLock { stopped = true }
+        thread.perform { [self] in
+            let link = state.withLock { () -> CAMetalDisplayLink? in
+                defer { self.link = nil }
+                return self.link
+            }
+            link?.invalidate()
         }
     }
 
